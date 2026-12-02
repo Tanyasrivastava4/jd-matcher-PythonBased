@@ -60,7 +60,7 @@
         </button>
         <div class="bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold px-3 py-1.5 rounded-lg flex items-center gap-2 shadow-xs">
           <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span id="telemetryStatus">572 Resumes Indexed</span>
+          <span id="telemetryStatus">{{ total_resumes or 584 }} Resumes Indexed</span>
         </div>
         <a href="http://localhost:6333/dashboard#/collections/resumes" target="_blank" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition">
           <i class="fa-solid fa-database text-indigo-500"></i> Qdrant Dashboard
@@ -82,7 +82,7 @@
             <i class="fa-solid fa-file-invoice text-indigo-600"></i>
             Job Description (JD)
           </h2>
-          <p class="text-xs text-slate-500 mt-1">Provide requirements to match against all <span id="candidateCountSubtitle">593</span> parsed candidate profiles.</p>
+          <p class="text-xs text-slate-500 mt-1">Provide requirements to match against all <span id="candidateCountSubtitle">{{ total_resumes or 584 }}</span> parsed candidate profiles.</p>
         </div>
 
         <!-- TABS: TEXT OR FILE UPLOAD -->
@@ -184,6 +184,19 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
             <textarea id="additionalInfoInput" rows="2" placeholder="e.g. Experience 4-8 yrs, prefer female candidate, max age 32, location Delhi NCR..." class="w-full py-2 px-3 text-xs sm:text-sm border border-slate-300 rounded-xl bg-white outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition font-sans text-slate-800 placeholder:text-slate-400 resize-y"></textarea>
           </div>
 
+          <!-- EXCLUDE KEYWORDS / NEGATIVE FILTERS (OPTIONAL) -->
+          <div>
+            <div class="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1.5">
+              <label for="excludeKeywordsInput" class="flex items-center gap-1.5">
+                <i class="fa-solid fa-ban text-rose-500"></i>
+                Exclude / Negative Terms (Optional):
+              </label>
+              <span class="text-[11px] text-slate-400 font-normal">Disqualifies matching candidates</span>
+            </div>
+            <input type="text" id="excludeKeywordsInput" placeholder="e.g. Nepal, PHP, Accenture, Contractor, Intern (comma-separated)" class="w-full py-2 px-3 text-xs sm:text-sm border border-slate-300 rounded-xl bg-white outline-none focus:ring-2 focus:ring-rose-400 focus:border-rose-400 transition font-sans text-slate-800 placeholder:text-slate-400">
+            <p class="text-[10px] text-slate-400 mt-1">Candidates with these locations, companies, skills, or keywords in their resumes will be completely excluded.</p>
+          </div>
+
           <!-- TOP K RESULTS -->
           <div class="grid grid-cols-2 gap-3 text-xs">
             <div>
@@ -215,6 +228,105 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
               <div class="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
             </label>
           </div>
+
+          <!-- SCORING WEIGHTS & POINT CUSTOMIZATION (COLLAPSIBLE) -->
+          <div class="border-t border-slate-100 pt-3">
+            <button type="button" onclick="toggleScoreConfig()" class="w-full flex items-center justify-between text-xs font-semibold text-slate-700 py-1 hover:text-indigo-600 transition">
+              <span class="flex items-center gap-1.5">
+                <i class="fa-solid fa-sliders text-indigo-600"></i>
+                Scoring Points (Customizable)
+              </span>
+              <span class="flex items-center gap-1.5 text-[11px] text-slate-400">
+                <span id="scoreConfigSummary" class="font-mono text-slate-600 font-semibold">25/25/20/15/15</span>
+                <i id="scoreConfigChevron" class="fa-solid fa-chevron-down transition-transform"></i>
+              </span>
+            </button>
+            <div id="scoreConfigBody" class="hidden mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
+              <p class="text-[11px] text-slate-500 leading-relaxed">
+                Tweak points to match diverse industries (e.g. blue-collar, housekeeping, tech). Zero out Education or Skills if college degrees are not required.
+              </p>
+              
+              <!-- 5 Point Inputs with Steppers -->
+              <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-700 font-medium text-[11px]">Role Match</span>
+                  <div class="flex items-center gap-1">
+                    <button type="button" onclick="stepFilterWeight('role', -5)" class="w-6 h-6 rounded bg-white hover:bg-slate-200 border border-slate-300 font-bold text-slate-700 flex items-center justify-center">-</button>
+                    <input type="number" id="filterWeight_role" value="25" min="0" max="100" step="5" onchange="syncWeightsFromFilter()" class="w-10 text-center font-bold bg-white rounded border border-slate-300 text-slate-800 text-xs py-0.5 outline-none focus:border-indigo-500">
+                    <button type="button" onclick="stepFilterWeight('role', 5)" class="w-6 h-6 rounded bg-white hover:bg-slate-200 border border-slate-300 font-bold text-slate-700 flex items-center justify-center">+</button>
+                    <span class="text-[10px] text-slate-400 w-6 text-right">pts</span>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-700 font-medium text-[11px]">Work / Past Titles</span>
+                  <div class="flex items-center gap-1">
+                    <button type="button" onclick="stepFilterWeight('work', -5)" class="w-6 h-6 rounded bg-white hover:bg-slate-200 border border-slate-300 font-bold text-slate-700 flex items-center justify-center">-</button>
+                    <input type="number" id="filterWeight_work" value="25" min="0" max="100" step="5" onchange="syncWeightsFromFilter()" class="w-10 text-center font-bold bg-white rounded border border-slate-300 text-slate-800 text-xs py-0.5 outline-none focus:border-indigo-500">
+                    <button type="button" onclick="stepFilterWeight('work', 5)" class="w-6 h-6 rounded bg-white hover:bg-slate-200 border border-slate-300 font-bold text-slate-700 flex items-center justify-center">+</button>
+                    <span class="text-[10px] text-slate-400 w-6 text-right">pts</span>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-700 font-medium text-[11px]">Skills Match</span>
+                  <div class="flex items-center gap-1">
+                    <button type="button" onclick="stepFilterWeight('skills', -5)" class="w-6 h-6 rounded bg-white hover:bg-slate-200 border border-slate-300 font-bold text-slate-700 flex items-center justify-center">-</button>
+                    <input type="number" id="filterWeight_skills" value="20" min="0" max="100" step="5" onchange="syncWeightsFromFilter()" class="w-10 text-center font-bold bg-white rounded border border-slate-300 text-slate-800 text-xs py-0.5 outline-none focus:border-indigo-500">
+                    <button type="button" onclick="stepFilterWeight('skills', 5)" class="w-6 h-6 rounded bg-white hover:bg-slate-200 border border-slate-300 font-bold text-slate-700 flex items-center justify-center">+</button>
+                    <span class="text-[10px] text-slate-400 w-6 text-right">pts</span>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-700 font-medium text-[11px]">Education</span>
+                  <div class="flex items-center gap-1">
+                    <button type="button" onclick="stepFilterWeight('education', -5)" class="w-6 h-6 rounded bg-white hover:bg-slate-200 border border-slate-300 font-bold text-slate-700 flex items-center justify-center">-</button>
+                    <input type="number" id="filterWeight_education" value="15" min="0" max="100" step="5" onchange="syncWeightsFromFilter()" class="w-10 text-center font-bold bg-white rounded border border-slate-300 text-slate-800 text-xs py-0.5 outline-none focus:border-indigo-500">
+                    <button type="button" onclick="stepFilterWeight('education', 5)" class="w-6 h-6 rounded bg-white hover:bg-slate-200 border border-slate-300 font-bold text-slate-700 flex items-center justify-center">+</button>
+                    <span class="text-[10px] text-slate-400 w-6 text-right">pts</span>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-700 font-medium text-[11px]">Experience</span>
+                  <div class="flex items-center gap-1">
+                    <button type="button" onclick="stepFilterWeight('experience', -5)" class="w-6 h-6 rounded bg-white hover:bg-slate-200 border border-slate-300 font-bold text-slate-700 flex items-center justify-center">-</button>
+                    <input type="number" id="filterWeight_experience" value="15" min="0" max="100" step="5" onchange="syncWeightsFromFilter()" class="w-10 text-center font-bold bg-white rounded border border-slate-300 text-slate-800 text-xs py-0.5 outline-none focus:border-indigo-500">
+                    <button type="button" onclick="stepFilterWeight('experience', 5)" class="w-6 h-6 rounded bg-white hover:bg-slate-200 border border-slate-300 font-bold text-slate-700 flex items-center justify-center">+</button>
+                    <span class="text-[10px] text-slate-400 w-6 text-right">pts</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Quick Presets -->
+              <div class="pt-2 border-t border-slate-200">
+                <span class="text-[10px] text-slate-400 font-medium block mb-1">Quick Presets:</span>
+                <div class="flex flex-wrap gap-1">
+                  <button type="button" onclick="setFilterPreset('standard')" class="px-2 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-medium text-[11px] transition">Standard (Default)</button>
+                  <button type="button" onclick="setFilterPreset('bluecollar')" class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 font-semibold text-[11px] transition" title="Housekeeping, Drivers, Security: Zero Education & Zero Tech Skills">🧹 Blue Collar (Edu=0, Skills=0)</button>
+                  <button type="button" onclick="setFilterPreset('experience')" class="px-2 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-medium text-[11px] transition">Exp Heavy</button>
+                  <button type="button" onclick="setFilterPreset('tech')" class="px-2 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-medium text-[11px] transition">Tech Skills</button>
+                </div>
+              </div>
+
+              <!-- Custom Scoring Fields (Key / Value with Plus) -->
+              <div class="pt-2.5 border-t border-slate-200 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                    <i class="fa-solid fa-square-plus text-indigo-600"></i>
+                    Custom Fields / Terms:
+                  </span>
+                  <button type="button" onclick="addCustomFieldRow('filter')" class="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 transition cursor-pointer">
+                    <i class="fa-solid fa-plus text-[10px]"></i> Add Field
+                  </button>
+                </div>
+                <div id="filterCustomFieldsContainer" class="space-y-1.5">
+                  <p class="text-[10px] text-slate-400 italic">No custom fields added. Click "+ Add Field" above to assign points to specific terms (e.g. Certifications, Driver License, French).</p>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- MATCH BUTTON -->
@@ -241,6 +353,7 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
               <span id="roleBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-blue-50 text-blue-700 border-blue-200 inline-flex items-center gap-1 shadow-2xs"></span>
               <span id="demoBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-pink-50 text-pink-700 border-pink-200 inline-flex items-center gap-1 shadow-2xs"></span>
               <span id="expBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-bold border"></span>
+              <span id="exclBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-rose-50 text-rose-700 border-rose-200 inline-flex items-center gap-1 shadow-2xs"></span>
             </div>
             <div id="resultTimingText" class="text-slate-500 mt-0.5">Query processed in 28ms (Embedding: 11ms, Search: 5ms)</div>
           </div>
@@ -255,6 +368,8 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
         </div>
       </div>
 
+
+
       <!-- EMPTY STATE (SHOWN BEFORE SEARCH) -->
       <div id="emptyState" class="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center space-y-3">
         <div class="w-16 h-16 mx-auto rounded-full bg-indigo-50 text-indigo-500 flex items-center justify-center text-2xl">
@@ -262,14 +377,14 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
         </div>
         <h3 class="text-base font-bold text-slate-800">No Job Description Submitted Yet</h3>
         <p class="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-          Paste a job description or upload a document on the left, then click <strong>"Match Candidates"</strong> to query all 590 vector-indexed resumes in real-time.
+          Paste a job description or upload a document on the left, then click <strong>"Match Candidates"</strong> to query all <span id="emptyResumeCount">{{ total_resumes or 584 }}</span> vector-indexed resumes in real-time.
         </p>
       </div>
 
       <!-- LOADING STATE -->
       <div id="loadingState" class="hidden bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-4">
         <div class="w-12 h-12 mx-auto border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin"></div>
-        <p class="text-sm font-bold text-slate-800">Embedding JD and Scanning 590 Resumes...</p>
+        <p class="text-sm font-bold text-slate-800">Embedding JD and Scanning <span id="loadingResumeCount">{{ total_resumes or 584 }}</span> Resumes...</p>
         <p class="text-xs text-slate-400">Computing Cosine Similarity via FastEmbed (ONNX Runtime) &bull; Sub-100ms</p>
       </div>
 
@@ -402,6 +517,18 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
     let currentTab = 'text';
     let lastExtractedJd = null;
     let currentCandidates = [];
+
+    function escapeHtml(text) {
+      if (!text) return '';
+      const map = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#039;'
+      };
+      return String(text).replace(/[&<>"']/g, m => map[m]);
+    }
 
     function switchTab(tab) {
       currentTab = tab;
@@ -560,8 +687,28 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
       if (targetRoleVal) formData.append("target_role", targetRoleVal);
       formData.append("experience", document.getElementById('expTextInput').value.trim());
       formData.append("additional_info", document.getElementById('additionalInfoInput').value.trim());
+      const exclVal = document.getElementById('excludeKeywordsInput') ? document.getElementById('excludeKeywordsInput').value.trim() : '';
+      if (exclVal) formData.append("exclude_keywords", exclVal);
       formData.append("mandatory_skills", document.getElementById('mandatorySkillInput').value.trim());
       formData.append("enable_rerank", document.getElementById('enableRerankToggle').checked);
+
+      // Customizable scoring weights
+      const fRole = document.getElementById('filterWeight_role');
+      const fWork = document.getElementById('filterWeight_work');
+      const fSkills = document.getElementById('filterWeight_skills');
+      const fEdu = document.getElementById('filterWeight_education');
+      const fExp = document.getElementById('filterWeight_experience');
+      if (fRole) formData.append("weight_role", fRole.value);
+      if (fWork) formData.append("weight_work", fWork.value);
+      if (fSkills) formData.append("weight_skills", fSkills.value);
+      if (fEdu) formData.append("weight_education", fEdu.value);
+      if (fExp) formData.append("weight_experience", fExp.value);
+
+      // Custom criteria (if any)
+      const activeCustom = getActiveCustomFields();
+      if (activeCustom.length > 0) {
+        formData.append("custom_criteria", JSON.stringify(activeCustom));
+      }
 
       try {
         const res = await fetch("/api/match", {
@@ -591,12 +738,12 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
       const expBadge = document.getElementById('expBadge');
       const list = document.getElementById('candidatesList');
 
-      const allIrrelevant = (data.candidates || []).length > 0 && (data.candidates || []).every(c => (c.match_score < 35 || (c.score_breakdown && c.score_breakdown.tier === 'Irrelevant Domain')));
+      const relevantCandidates = (data.candidates || []).filter(c => c.match_score >= 35 && !(c.score_breakdown && c.score_breakdown.tier === 'Irrelevant Domain'));
 
-      if (allIrrelevant) {
+      if (relevantCandidates.length === 0) {
         countText.innerHTML = `<span class="text-amber-700 font-bold flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation text-amber-500"></i> No Matching Resumes Found</span>`;
       } else {
-        countText.textContent = `Found ${data.total_matches} Matching Candidates`;
+        countText.textContent = `Found ${relevantCandidates.length} Matching Candidate${relevantCandidates.length === 1 ? '' : 's'}`;
       }
       let timingStr = `Query in ${data.total_time_ms}ms (Embed: ${data.embed_time_ms}ms, Search: ${data.search_time_ms}ms`;
       if (data.two_stage_rerank && data.rerank_time_ms !== undefined) {
@@ -607,10 +754,7 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
 
       // Update total database count badge if present
       if (data.total_database_points) {
-        const badge = document.getElementById('telemetryStatus');
-        if (badge) badge.textContent = `${data.total_database_points} Resumes Indexed`;
-        const sub = document.getElementById('candidateCountSubtitle');
-        if (sub) sub.textContent = data.total_database_points;
+        updateLiveDatabaseCount(data.total_database_points);
       }
 
       // Render Experience Badge
@@ -678,6 +822,20 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
         }
       }
 
+      // Render Exclusion Badge
+      const exclBadge = document.getElementById('exclBadge');
+      if (exclBadge) {
+        if (data.exclusions && data.exclusions.applied_terms && data.exclusions.applied_terms.length > 0) {
+          const termsStr = data.exclusions.applied_terms.join(', ');
+          const count = data.exclusions.excluded_count || 0;
+          exclBadge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-rose-50 text-rose-700 border-rose-200 inline-flex items-center gap-1 shadow-2xs";
+          exclBadge.innerHTML = `<i class="fa-solid fa-ban text-[10px]"></i> Excluded: ${escapeHtml(termsStr)} (${count} dropped)`;
+          exclBadge.classList.remove('hidden');
+        } else {
+          exclBadge.classList.add('hidden');
+        }
+      }
+
       // Save extracted JD state for inspector modal
       lastExtractedJd = {
         filename: data.source_file || "Pasted JD Text",
@@ -692,9 +850,19 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
 
       banner.classList.remove('hidden');
 
+      if (Array.isArray(data.custom_criteria) && data.custom_criteria.length > 0 && customScoringFields.length === 0) {
+        customScoringFields = data.custom_criteria.map(c => ({
+          id: 'cf_' + Math.random().toString(36).substr(2, 9),
+          name: c.name || '',
+          points: parseFloat(c.points) || 15
+        }));
+        renderCustomFieldsContainers();
+      }
+
       currentCandidates = (data.candidates || []).map((c, idx) => ({
         ...c,
         rank: idx + 1,
+        initial_match_score: c.match_score,
         original_score: c.original_score !== undefined ? c.original_score : c.match_score,
         manual_boost: 0
       }));
@@ -715,24 +883,25 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
         return;
       }
 
-      const allIrrelevant = currentCandidates.every(c => c.match_score < 35 || (c.score_breakdown && c.score_breakdown.tier === 'Irrelevant Domain'));
-      if (allIrrelevant) {
-        const warningBox = document.createElement('div');
-        warningBox.className = "bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-1.5 text-amber-900 shadow-2xs mb-4";
-        warningBox.innerHTML = `
-          <div class="flex items-center gap-2 font-bold text-sm text-amber-800">
-            <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
-            <span>No Matching Resumes Found in Database</span>
+      const relevantCandidates = currentCandidates.filter(c => c.match_score >= 35 && !(c.score_breakdown && c.score_breakdown.tier === 'Irrelevant Domain'));
+
+      if (relevantCandidates.length === 0) {
+        list.innerHTML = `
+          <div class="bg-amber-50/80 border border-amber-200 rounded-2xl p-8 text-center text-amber-900 shadow-2xs space-y-3 my-2">
+            <div class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-amber-100 text-amber-600 mb-1">
+              <i class="fa-solid fa-triangle-exclamation text-xl"></i>
+            </div>
+            <h3 class="font-bold text-base text-amber-900">No Matching Resumes Found in Database</h3>
+            <p class="text-xs text-amber-700 max-w-lg mx-auto leading-relaxed">
+              None of the resumes in your database match this Job Description's required domain, role, or technical skill set. 
+              All candidate profiles scored <strong>&lt; 35%</strong> (Irrelevant Domain). Irrelevant resumes have been hidden to ensure only relevant candidates are shown.
+            </p>
           </div>
-          <p class="text-xs text-amber-700 leading-relaxed">
-            None of the resumes in your database match this Job Description's required domain, role, or technical skill set. 
-            The profiles displayed below scored <strong>&lt; 35%</strong> (Irrelevant Domain) and are shown for reference only.
-          </p>
         `;
-        list.appendChild(warningBox);
+        return;
       }
 
-      currentCandidates.forEach(c => {
+      relevantCandidates.forEach(c => {
         const card = createCandidateCard(c);
         list.appendChild(card);
       });
@@ -750,6 +919,22 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
 
       // Designations text
       const desigStr = c.designations.length > 0 ? c.designations.slice(0, 2).join(" &bull; ") : "Candidate Profile";
+
+      // Score breakdown point formatting
+      const bd = c.score_breakdown;
+      const w = bd ? (bd.weights || {}) : {};
+      const formatPt = (val, maxVal) => {
+        if (maxVal !== undefined) return `${val}<span class="text-slate-400 font-normal">/${maxVal}</span>`;
+        return `${val}`;
+      };
+
+      // Custom criteria breakdown items
+      let customBadgesHtml = "";
+      if (bd && Array.isArray(bd.custom_criteria) && bd.custom_criteria.length > 0) {
+        customBadgesHtml = bd.custom_criteria.map(cc => `
+          &bull; <span class="${cc.earned > 0 ? 'text-indigo-900 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded font-semibold' : 'text-slate-500'}">${cc.name}: <strong class="${cc.earned > 0 ? 'text-indigo-700 font-bold' : 'text-slate-600'}">${cc.earned}/${cc.points}</strong></span>
+        `).join("");
+      }
 
       // Matched skills tags
       let matchedSkillsHtml = "";
@@ -826,13 +1011,14 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
             <span class="px-3 py-1 rounded-xl text-xs font-extrabold border shadow-xs ${scoreBadgeClass}">
               ${c.match_score}% Match
             </span>
-            ${c.score_breakdown ? `
-              <div class="text-[10px] text-slate-500 font-mono mt-1 text-right flex items-center gap-1.5 flex-wrap justify-end" title="Role (25) + Work (25) + Skills (20) + Education (15) + Experience (15)">
-                <span>Role: <strong class="text-slate-700">${c.score_breakdown.role}</strong></span> &bull;
-                <span>Work: <strong class="text-slate-700">${c.score_breakdown.work}</strong></span> &bull;
-                <span>Skills: <strong class="text-slate-700">${c.score_breakdown.skills}</strong></span> &bull;
-                <span>Edu: <strong class="text-slate-700">${c.score_breakdown.education}</strong></span> &bull;
-                <span>Exp: <strong class="text-slate-700">${c.score_breakdown.experience}</strong></span>
+            ${bd ? `
+              <div class="text-[10px] text-slate-500 font-mono mt-1 text-right flex items-center gap-1.5 flex-wrap justify-end" title="Dynamic breakdown: Role + Work + Skills + Education + Experience + Custom Fields">
+                <span>Role: <strong class="text-slate-700">${formatPt(bd.role, w.role)}</strong></span> &bull;
+                <span>Work: <strong class="text-slate-700">${formatPt(bd.work, w.work)}</strong></span> &bull;
+                <span>Skills: <strong class="text-slate-700">${formatPt(bd.skills, w.skills)}</strong></span> &bull;
+                <span>Edu: <strong class="text-slate-700">${formatPt(bd.education, w.education)}</strong></span> &bull;
+                <span>Exp: <strong class="text-slate-700">${formatPt(bd.experience, w.experience)}</strong></span>
+                ${customBadgesHtml}
               </div>
             ` : ''}
             ${c.manual_boost && c.manual_boost > 0 ? `
@@ -961,6 +1147,8 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
     function resetSearch() {
       document.getElementById('candidatesList').innerHTML = "";
       document.getElementById('resultsBanner').classList.add('hidden');
+      customScoringFields = [];
+      renderCustomFieldsContainers();
       document.getElementById('emptyState').classList.remove('hidden');
       document.getElementById('jdTextInput').value = "";
       document.getElementById('expTextInput').value = "";
@@ -974,6 +1162,10 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
       if (demoBadge) demoBadge.classList.add('hidden');
       const expBadge = document.getElementById('expBadge');
       if (expBadge) expBadge.classList.add('hidden');
+      const exclInput = document.getElementById('excludeKeywordsInput');
+      if (exclInput) exclInput.value = "";
+      const exclBadge = document.getElementById('exclBadge');
+      if (exclBadge) exclBadge.classList.add('hidden');
       const inspectBtn = document.getElementById('inspectJdBtn');
       if (inspectBtn) inspectBtn.classList.add('hidden');
       lastExtractedJd = null;
@@ -1171,7 +1363,7 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
 
         // Update telemetry badge
         if (data.total_database_points) {
-          document.getElementById('telemetryStatus').textContent = `${data.total_database_points} Resumes Indexed`;
+          updateLiveDatabaseCount(data.total_database_points);
         }
 
         resultsList.innerHTML = data.ingested_resumes.map(r => `
@@ -1207,20 +1399,379 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
       }
     }
 
+    // Centralized function to synchronize database resume count across all UI elements dynamically
+    function updateLiveDatabaseCount(count) {
+      if (count === undefined || count === null || isNaN(count)) return;
+      const n = parseInt(count);
+      const badge = document.getElementById('telemetryStatus');
+      if (badge) badge.textContent = `${n} Resumes Indexed`;
+      const sub = document.getElementById('candidateCountSubtitle');
+      if (sub) sub.textContent = n;
+      const loadingCount = document.getElementById('loadingResumeCount');
+      if (loadingCount) loadingCount.textContent = n;
+      const emptyCount = document.getElementById('emptyResumeCount');
+      if (emptyCount) emptyCount.textContent = n;
+    }
+
     // Automatically synchronize database points count on page load
     async function fetchLiveStats() {
       try {
         const res = await fetch('/api/stats');
         const data = await res.json();
         if (data.points_count !== undefined) {
-          const badge = document.getElementById('telemetryStatus');
-          if (badge) badge.textContent = `${data.points_count} Resumes Indexed`;
-          const sub = document.getElementById('candidateCountSubtitle');
-          if (sub) sub.textContent = data.points_count;
+          updateLiveDatabaseCount(data.points_count);
         }
       } catch (e) {
         console.error('Failed to load telemetry stats:', e);
       }
+    }
+
+    // --- DYNAMIC SCORING CONTROLS & INSTANT RE-RANKING (SUGGESTION A) ---
+    function toggleScoreConfig() {
+      const body = document.getElementById('scoreConfigBody');
+      const chev = document.getElementById('scoreConfigChevron');
+      if (body) {
+        body.classList.toggle('hidden');
+        if (chev) {
+          chev.classList.toggle('rotate-180');
+        }
+      }
+    }
+
+    function stepFilterWeight(key, delta) {
+      const el = document.getElementById(`filterWeight_${key}`);
+      if (!el) return;
+      let val = Math.max(0, Math.min(100, (parseFloat(el.value) || 0) + delta));
+      el.value = val;
+      syncWeightsFromFilter();
+    }
+
+    function syncWeightsFromFilter() {
+      updateTotalPointsDisplay();
+      if (currentCandidates.length > 0) {
+        recalculateScoresLive();
+      }
+    }
+
+    function setFilterPreset(preset) {
+      const presets = {
+        'standard': { role: 25, work: 25, skills: 20, education: 15, experience: 15 },
+        'bluecollar': { role: 30, work: 40, skills: 0, education: 0, experience: 30 },
+        'experience': { role: 20, work: 20, skills: 15, education: 5, experience: 40 },
+        'tech': { role: 20, work: 20, skills: 40, education: 10, experience: 10 }
+      };
+      const p = presets[preset] || presets['standard'];
+      document.getElementById('filterWeight_role').value = p.role;
+      document.getElementById('filterWeight_work').value = p.work;
+      document.getElementById('filterWeight_skills').value = p.skills;
+      document.getElementById('filterWeight_education').value = p.education;
+      document.getElementById('filterWeight_experience').value = p.experience;
+      syncWeightsFromFilter();
+    }
+
+    function updateTotalPointsDisplay() {
+      const elR = document.getElementById('filterWeight_role');
+      const elW = document.getElementById('filterWeight_work');
+      const elS = document.getElementById('filterWeight_skills');
+      const elE = document.getElementById('filterWeight_education');
+      const elX = document.getElementById('filterWeight_experience');
+      const r = elR ? (parseFloat(elR.value) || 0) : 25;
+      const w = elW ? (parseFloat(elW.value) || 0) : 25;
+      const s = elS ? (parseFloat(elS.value) || 0) : 20;
+      const e = elE ? (parseFloat(elE.value) || 0) : 15;
+      const x = elX ? (parseFloat(elX.value) || 0) : 15;
+
+      const customSum = customScoringFields.reduce((sum, f) => sum + (parseFloat(f.points) || 0), 0);
+      const totalW = r + w + s + e + x + customSum;
+
+      const summary = document.getElementById('scoreConfigSummary');
+      if (summary) {
+        if (customSum > 0) {
+          summary.textContent = `${r}/${w}/${s}/${e}/${x} (+${customSum} = ${totalW} pts)`;
+        } else if (r === 25 && w === 25 && s === 20 && e === 15 && x === 15) {
+          summary.textContent = "25/25/20/15/15";
+        } else if (e === 0 && s === 0) {
+          summary.textContent = `Blue Collar (${r}/${w}/0/0/${x})`;
+        } else {
+          summary.textContent = `${r}/${w}/${s}/${e}/${x}`;
+        }
+      }
+    }
+
+    // --- CUSTOM SCORING FIELDS STATE & HANDLERS ---
+    let customScoringFields = [];
+
+    function addCustomFieldRow(source, name = '', points = 15) {
+      const id = 'cf_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+      customScoringFields.push({ id, name, points });
+      renderCustomFieldsContainers();
+      if (currentCandidates.length > 0) {
+        recalculateScoresLive();
+      }
+    }
+
+    function removeCustomFieldRow(id) {
+      customScoringFields = customScoringFields.filter(f => f.id !== id);
+      renderCustomFieldsContainers();
+      if (currentCandidates.length > 0) {
+        recalculateScoresLive();
+      }
+    }
+
+    function updateCustomFieldName(id, newName) {
+      const f = customScoringFields.find(x => x.id === id);
+      if (f) {
+        f.name = newName;
+        document.querySelectorAll(`.custom-key-input[data-id="${id}"]`).forEach(inp => {
+          if (inp.value !== newName) inp.value = newName;
+        });
+        if (currentCandidates.length > 0) {
+          recalculateScoresLive();
+        }
+      }
+    }
+
+    function stepCustomFieldPoints(id, delta) {
+      const f = customScoringFields.find(x => x.id === id);
+      if (f) {
+        f.points = Math.max(0, Math.min(100, (parseFloat(f.points) || 0) + delta));
+        document.querySelectorAll(`.custom-val-input[data-id="${id}"]`).forEach(inp => {
+          inp.value = f.points;
+        });
+        updateTotalPointsDisplay();
+        if (currentCandidates.length > 0) {
+          recalculateScoresLive();
+        }
+      }
+    }
+
+    function onCustomFieldPointsInput(id, val) {
+      const f = customScoringFields.find(x => x.id === id);
+      if (f) {
+        f.points = Math.max(0, Math.min(100, parseFloat(val) || 0));
+        document.querySelectorAll(`.custom-val-input[data-id="${id}"]`).forEach(inp => {
+          if (inp.value != f.points) inp.value = f.points;
+        });
+        updateTotalPointsDisplay();
+        if (currentCandidates.length > 0) {
+          recalculateScoresLive();
+        }
+      }
+    }
+
+    function getActiveCustomFields() {
+      return customScoringFields
+        .filter(f => (f.name || '').trim().length > 0 && (parseFloat(f.points) || 0) > 0)
+        .map(f => ({ name: f.name.trim(), points: parseFloat(f.points) }));
+    }
+
+    function renderCustomFieldsContainers() {
+      const filterBox = document.getElementById('filterCustomFieldsContainer');
+
+      if (filterBox) {
+        if (customScoringFields.length === 0) {
+          filterBox.innerHTML = `<p class="text-[10px] text-slate-400 italic">No custom fields added. Click "+ Add Field" above to assign points to specific terms (e.g. Certifications, Driver License, French).</p>`;
+        } else {
+          filterBox.innerHTML = customScoringFields.map(f => `
+            <div class="flex items-center gap-1.5 bg-white p-1.5 rounded-lg border border-slate-200 shadow-2xs">
+              <input type="text" placeholder="e.g. Certifications, Driver License..." data-id="${f.id}" value="${f.name || ''}" oninput="updateCustomFieldName('${f.id}', this.value)" class="flex-1 py-1 px-2 text-xs border border-slate-200 rounded bg-slate-50 outline-none focus:bg-white focus:border-indigo-500 font-medium text-slate-800 custom-key-input">
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="stepCustomFieldPoints('${f.id}', -5)" class="w-5 h-5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center">-</button>
+                <input type="number" min="0" max="100" step="5" data-id="${f.id}" value="${f.points}" onchange="onCustomFieldPointsInput('${f.id}', this.value)" class="w-10 text-center font-bold bg-slate-50 rounded border border-slate-200 text-slate-800 text-xs py-0.5 outline-none custom-val-input">
+                <button type="button" onclick="stepCustomFieldPoints('${f.id}', 5)" class="w-5 h-5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center">+</button>
+                <span class="text-[10px] text-slate-400">pts</span>
+              </div>
+              <button type="button" onclick="removeCustomFieldRow('${f.id}')" class="w-6 h-6 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition cursor-pointer" title="Remove field">
+                <i class="fa-solid fa-xmark text-xs"></i>
+              </button>
+            </div>
+          `).join('');
+        }
+      }
+
+      updateTotalPointsDisplay();
+    }
+
+    function evalCandidateCustomField(cand, cfName) {
+      const term = (cfName || '').trim().toLowerCase();
+      if (!term) return 0.0;
+
+      // Specific structured aliases
+      if (['certifications', 'certification', 'certificate', 'certificates', 'license', 'licence'].includes(term)) {
+        const certs = cand.certification || [];
+        return certs.length > 0 ? 1.0 : 0.0;
+      }
+      if (['projects', 'project', 'portfolio'].includes(term)) {
+        const projs = cand.projects || [];
+        return projs.length > 0 ? 1.0 : 0.0;
+      }
+
+      // Build searchable text from candidate profile if not cached
+      if (!cand._searchableText) {
+        const parts = [];
+        if (Array.isArray(cand.designations)) parts.push(cand.designations.join(' '));
+        if (Array.isArray(cand.matched_skills)) parts.push(cand.matched_skills.join(' '));
+        if (Array.isArray(cand.other_skills)) parts.push(cand.other_skills.join(' '));
+        if (Array.isArray(cand.degrees)) parts.push(cand.degrees.join(' '));
+        if (Array.isArray(cand.education)) parts.push(cand.education.join(' '));
+        if (Array.isArray(cand.certification)) parts.push(cand.certification.join(' '));
+        if (Array.isArray(cand.projects)) parts.push(cand.projects.join(' '));
+        if (cand.summary) parts.push(cand.summary);
+        if (Array.isArray(cand.company_details)) parts.push(cand.company_details.join(' '));
+        if (Array.isArray(cand.work_experience)) {
+          cand.work_experience.forEach(w => {
+            if (typeof w === 'object' && w) {
+              if (w.role) parts.push(w.role);
+              if (w.company) parts.push(w.company);
+              if (Array.isArray(w.responsibilities)) parts.push(w.responsibilities.join(' '));
+            } else if (typeof w === 'string') {
+              parts.push(w);
+            }
+          });
+        }
+        cand._searchableText = parts.join(' ').toLowerCase();
+      }
+
+      const text = cand._searchableText;
+      const esc = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const exactRegex = new RegExp('\\b' + esc + '\\b', 'i');
+      if (exactRegex.test(text)) return 1.0;
+
+      // Multi-word token match with suffix flexibility
+      const tokens = term.split(/\W+/).filter(t => t.length >= 3 && !['and', 'for', 'the', 'with', 'all', 'etc'].includes(t));
+      if (tokens.length > 0) {
+        let matches = 0;
+        tokens.forEach(t => {
+          const root = t.replace(/(?:ing|ed|es|s)$/, '');
+          const rootEsc = (root.length >= 3 ? root : t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const pat = new RegExp('\\b' + rootEsc + '(?:s|es|ed|ing|er|ers)?\\b', 'i');
+          if (pat.test(text)) matches++;
+        });
+        if (matches === tokens.length) return 1.0;
+        if (matches > 0) return Math.round((matches / tokens.length) * 100) / 100;
+      }
+
+      return 0.0;
+    }
+
+    // Dynamic Re-Ranking Engine based on Left Panel Customizable Scoring Points
+    function recalculateScoresLive() {
+      const elR = document.getElementById('filterWeight_role');
+      const elW = document.getElementById('filterWeight_work');
+      const elS = document.getElementById('filterWeight_skills');
+      const elE = document.getElementById('filterWeight_education');
+      const elX = document.getElementById('filterWeight_experience');
+      if (!elR || !elW || !elS || !elE || !elX) return;
+
+      const w_role = parseFloat(elR.value) || 0;
+      const w_work = parseFloat(elW.value) || 0;
+      const w_skills = parseFloat(elS.value) || 0;
+      const w_edu = parseFloat(elE.value) || 0;
+      const w_exp = parseFloat(elX.value) || 0;
+
+      const w_std = w_role + w_work + w_skills + w_edu + w_exp;
+      const activeCustom = getActiveCustomFields();
+      const w_cust = activeCustom.reduce((sum, f) => sum + f.points, 0);
+      const totalW = w_std + w_cust;
+
+      if (!currentCandidates || currentCandidates.length === 0) return;
+
+      const isDefault = (w_role === 25 && w_work === 25 && w_skills === 20 && w_edu === 15 && w_exp === 15 && activeCustom.length === 0);
+
+      currentCandidates.forEach(cand => {
+        const bd = cand.score_breakdown || {};
+        const ratios = bd.raw_ratios || {
+          role: (bd.role || 0) / 25.0,
+          work: (bd.work || 0) / 25.0,
+          skills: (bd.skills || 0) / 20.0,
+          education: (bd.education || 0) / 15.0,
+          experience: (bd.experience || 0) / 15.0
+        };
+
+        const eff_role = Math.round(ratios.role * w_role * 10) / 10;
+        const eff_work = Math.round(ratios.work * w_work * 10) / 10;
+        const eff_skills = Math.round(ratios.skills * w_skills * 10) / 10;
+        const eff_edu = Math.round(ratios.education * w_edu * 10) / 10;
+        const eff_exp = Math.round(ratios.experience * w_exp * 10) / 10;
+
+        let baseStdScore;
+        if (w_role === 25 && w_work === 25 && w_skills === 20 && w_edu === 15 && w_exp === 15 && cand.initial_match_score !== undefined) {
+          baseStdScore = cand.initial_match_score;
+        } else if (w_std > 0) {
+          const isDomainMatch = (w_edu === 0 && w_skills <= 5)
+            ? (ratios.role >= 0.48 || ratios.work >= 0.24)
+            : (ratios.role >= 0.8 || (ratios.role >= 0.6 && (ratios.skills >= 0.4 || ratios.education >= 0.8)));
+
+          if (!isDomainMatch && bd.tier === 'Irrelevant Domain') {
+            const w_domain = Math.max(1, w_role + w_work + w_skills + w_edu);
+            const domain_raw = eff_role + eff_work + eff_skills + eff_edu;
+            baseStdScore = Math.min(35.0, Math.round(((domain_raw / w_domain * 100.0) * 0.38) * 10) / 10);
+          } else {
+            const rawSum = eff_role + eff_work + eff_skills + eff_edu + eff_exp;
+            baseStdScore = (rawSum / w_std) * 100.0;
+          }
+        } else {
+          baseStdScore = 0.0;
+        }
+
+        // Custom criteria evaluation
+        let evaluatedCustom = [];
+        let earnedCustomTotal = 0.0;
+        activeCustom.forEach(f => {
+          const r = evalCandidateCustomField(cand, f.name);
+          const earned = Math.round(r * f.points * 10) / 10;
+          earnedCustomTotal += earned;
+          evaluatedCustom.push({
+            name: f.name,
+            points: f.points,
+            earned: earned,
+            ratio: r
+          });
+        });
+
+        let newScore;
+        if (isDefault) {
+          newScore = cand.initial_match_score;
+        } else if (w_cust > 0 && totalW > 0) {
+          newScore = (w_std / totalW * baseStdScore) + (earnedCustomTotal / totalW * 100.0);
+        } else {
+          newScore = baseStdScore;
+        }
+
+        // Soft demographic penalty preservation
+        if (bd.demographics === 'Unspecified on Resume' && bd.tier && bd.tier.includes('Demographics Unspecified')) {
+          newScore = Math.max(35.0, newScore - 15.0);
+        }
+
+        // Add back any manual boost if candidate was boosted
+        if (cand.manual_boost && cand.manual_boost > 0) {
+          newScore = Math.min(99.0, newScore + cand.manual_boost);
+        }
+
+        cand.match_score = Math.min(99.0, Math.max(10.0, Math.round(newScore * 10) / 10));
+        cand.score_breakdown = {
+          ...bd,
+          role: eff_role,
+          work: eff_work,
+          skills: eff_skills,
+          education: eff_edu,
+          experience: eff_exp,
+          weights: { role: w_role, work: w_work, skills: w_skills, education: w_edu, experience: w_exp },
+          raw_ratios: ratios,
+          custom_criteria: evaluatedCustom
+        };
+      });
+
+      // Instantly re-sort descending by match_score
+      currentCandidates.sort((a, b) => b.match_score - a.match_score);
+
+      // Re-assign rank numbers 1..N
+      currentCandidates.forEach((c, idx) => {
+        c.rank = idx + 1;
+      });
+
+      // Re-render the candidate cards
+      renderCandidateCards();
     }
 
     document.addEventListener('DOMContentLoaded', fetchLiveStats);

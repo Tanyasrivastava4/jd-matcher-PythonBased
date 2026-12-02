@@ -4,3 +4,6 @@ __pycache__/
 *.pyc
 *.pyo
 venv/
+logs/
+backups/
+data/audit_logs.db*

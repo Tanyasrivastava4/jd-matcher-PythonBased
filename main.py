@@ -13,10 +13,12 @@ import re
 import time
 import json
 import math
+import uuid
+import secrets
 from pathlib import Path
 from typing import Optional, List, Tuple, Dict, Any, Set
 
-from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException
+from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException, BackgroundTasks, Depends
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -29,21 +31,24 @@ from flashrank import Ranker, RerankRequest
 from dotenv import load_dotenv
 
 # Load environment variables from .env
-load_dotenv()
+load_dotenv(override=True)
 
 # Import ATS Resume Parser & Real-Time Qdrant Sync Engine
 sys.path.insert(0, "/home/intileo/Desktop/python-based-parser/ats_parser")
 from run_pipeline import process_resume
 from qdrant_sync import sync_resume_to_qdrant
+from audit_logger import AuditLogger
 
 def parse_demographic_criteria(text: Optional[str]) -> Dict[str, Any]:
     """
     Parses recruiter notes or JD text for explicit gender and age filtering requirements.
     Avoids false positives from Equal Opportunity Employer (EEO) disclaimers.
+    Handles multi-line recruiter instructions with arbitrary natural phrasings.
     E.g.:
       - 'female candidates only, age below 35' -> {'gender': 'female', 'max_age': 35.0}
-      - 'Gender: Female, Age: 25-32' -> {'gender': 'female', 'min_age': 25.0, 'max_age': 32.0}
-      - 'Age Limit: Not exceeding 35' -> {'max_age': 35.0}
+      - 'Candidate should be female, age 25-30, 4-7 yrs experience' -> {'gender': 'female', 'min_age': 25.0, 'max_age': 30.0}
+      - 'Looking for a male candidate, age max 38 years' -> {'gender': 'male', 'max_age': 38.0}
+      - 'Gender: Female, Age: 24-28 yrs' -> {'gender': 'female', 'min_age': 24.0, 'max_age': 28.0}
     """
     if not text or not text.strip():
         return {}
@@ -53,38 +58,40 @@ def parse_demographic_criteria(text: Optional[str]) -> Dict[str, Any]:
     cleaned = re.sub(r"equal\s+opportunity\s+employer.*?(\n\n|$)", "", text, flags=re.I | re.DOTALL)
     cleaned = re.sub(r"affirmative\s+action.*?(\n\n|$)", "", cleaned, flags=re.I | re.DOTALL)
 
-    # 1. Gender detection (explicit label or preference/requirement)
-    m_g_label = re.search(r"\b(?:preferred\s+)?gender\s*[:\-–—]\s*(female|male|women|men)\b", cleaned, re.I)
-    if m_g_label:
-        g = m_g_label.group(1).lower()
-        res["gender"] = "female" if ("fem" in g or "wom" in g) else "male"
-    else:
-        m_g_req = re.search(
-            r"\b(?:only\s+(female|male)\s+(?:candidates?|applicants?)|"
-            r"(female|male)\s+(?:candidates?|applicants?)\s+(?:only|preferred)|"
-            r"(?:prefer|preference\s+for)\s+(?:female|women|male|men)|"
-            r"female\s+only|women\s+only|male\s+only|men\s+only)\b",
-            cleaned, re.I
-        )
-        if m_g_req:
-            raw = m_g_req.group(0).lower()
-            res["gender"] = "female" if ("fem" in raw or "wom" in raw) else "male"
-
-    # 2. Age Range: e.g. 'age: 25-35', 'age 25 to 35', 'age between 25 and 35'
-    m_range = re.search(
-        r"\b(?:age\s*(?:criteria|limit|requirement)?\s*[:\-–—]?\s*|age\s+between\s+|between\s+)(\d{2})\s*(?:-|to|and)\s*(\d{2})\s*(?:years?|yrs|age)?\b",
+    # 1. Gender detection (Robust natural language across sentences and lines)
+    g_match = re.search(
+        r"\b(?:(?:gender|sex)\s*[:\-–—]\s*(female|male|women|men)|"
+        r"(?:prefer|preferably|preference\s+for|seeking|looking\s+for|need|want|hiring)\s+(?:a\s+)?(female|male|women|men)|"
+        r"(?:candidate|applicant|person|individual)?\s*(?:must|should|needs?\s+to)\s+be\s+(?:a\s+)?(female|male|women|men)|"
+        r"\b(female|male)\s+(?:candidates?|applicants?|profile|professionals?)|"
+        r"\b(female|women|male|men)\s+(?:only|preferred)\b|"
+        r"\b(?:only)\s+(female|women|male|men)\b)",
         cleaned, re.I
     )
-    if m_range and any(k in cleaned.lower() for k in ["age", "years", "yrs", "criteria", "limit"]):
+    if g_match:
+        matched_str = next(g for g in g_match.groups() if g is not None).lower()
+        res["gender"] = "female" if ("fem" in matched_str or "wom" in matched_str) else "male"
+
+    # 2. Age Range: e.g. 'age: 25-35', 'age 25 to 35', 'age between 25 and 35', '25-30 years of age'
+    m_range = re.search(
+        r"\b(?:age\s*(?:criteria|limit|requirement)?\s*[:\-–—]?\s*|age\s+between\s+|between\s+)(\d{2})\s*(?:-|to|and)\s*(\d{2})(?:\s*(?:years?\s*(?:of\s+age|old)?|yrs?\s*(?:old)?|age))?\b",
+        cleaned, re.I
+    )
+    if not m_range:
+        m_range = re.search(
+            r"\b(\d{2})\s*(?:-|to|and)\s*(\d{2})\s*(?:years?\s*(?:of\s+age|old)|yrs?\s*old|years?\s*age)\b",
+            cleaned, re.I
+        )
+    if m_range:
         v1, v2 = float(m_range.group(1)), float(m_range.group(2))
         if 18 <= v1 <= 75 and 18 <= v2 <= 75:
             res["min_age"] = min(v1, v2)
             res["max_age"] = max(v1, v2)
 
-    # 3. Age bounds (below / above / max / up to)
+    # 3. Age bounds (below / above / max / up to / should not exceed / not more than)
     if "min_age" not in res and "max_age" not in res:
         m_below = re.search(
-            r"\b(?:age\s*(?:limit)?\s*[:\-–—]?\s*(?:not\s+exceeding|below|<|under|less\s+than|<=|max|up\s+to)\s*|max\s*age\s*[:\-–—]?\s*)(\d{2})\b",
+            r"\b(?:age\s*(?:limit|criteria)?\s*[:\-–—]?\s*(?:is\s+)?(?:not\s+exceeding|should\s+not\s+exceed|not\s+more\s+than|below|<|under|less\s+than|<=|max|maximum|up\s+to|upto)\s*|max\s*age\s*[:\-–—]?\s*)(\d{2})\b",
             cleaned, re.I
         )
         if m_below:
@@ -93,7 +100,7 @@ def parse_demographic_criteria(text: Optional[str]) -> Dict[str, Any]:
                 res["max_age"] = v
 
         m_above = re.search(
-            r"\b(?:age\s*(?:limit)?\s*[:\-–—]?\s*(?:above|>|greater\s+than|>=|min|at\s+least)\s*|min\s*age\s*[:\-–—]?\s*)(\d{2})\b",
+            r"\b(?:age\s*(?:limit|criteria)?\s*[:\-–—]?\s*(?:is\s+)?(?:above|>|greater\s+than|>=|min|minimum|at\s*least|more\s+than)\s*|min\s*age\s*[:\-–—]?\s*)(\d{2})\b",
             cleaned, re.I
         )
         if m_above:
@@ -103,6 +110,390 @@ def parse_demographic_criteria(text: Optional[str]) -> Dict[str, Any]:
 
     return res
 
+
+def clean_out_age_expressions(text: str) -> str:
+    """
+    Strips or masks out age-related phrasing before extracting experience to prevent
+    age expressions like 'Age: 24-28 yrs' or 'max age 35' from colliding with experience ranges.
+    Requires explicit age markers ('age', 'of age', 'old') so experience ranges like
+    '12-15 years' or '10-12 yrs' are never stripped.
+    """
+    if not text:
+        return ""
+    t = text
+    # 1. Age range with mandatory 'age' prefix: 'age 24-28', 'age: 24-28 yrs', 'age between 25 and 35 years'
+    t = re.sub(
+        r"\bage\s*(?:(?:criteria|limit|requirement|range)\s*)?(?:[:\-–—]\s*|\bbetween\s+|\bis\s+|\s+)\d{2}\s*(?:[\-–—]|to|and)\s*\d{2}(?:\s*(?:years?|yrs?)(?:\s*(?:of\s+age|old))?|\s*age)?\b",
+        " ", t, flags=re.I
+    )
+    # 2. Age range/value with mandatory 'of age' / 'old' / 'age' suffix: '25-30 years of age', '28 yrs of age', '25 to 30 years old'
+    t = re.sub(
+        r"\b(?:between\s+)?\d{2}(?:\s*(?:[\-–—]|to|and)\s*\d{2})?\s*(?:years?|yrs?)\s*(?:of\s+age|old|age)\b",
+        " ", t, flags=re.I
+    )
+    # 3. Single age bounds with mandatory 'age' prefix: 'max age 35', 'age limit 30', 'age below 35', 'age not exceeding 32', 'age up to 30', 'age 28 yrs', 'age: 30'
+    t = re.sub(
+        r"\b(?:age\s*(?:limit|criteria|range)?\s*[:\-–—]?\s*(?:is\s+)?(?:not\s+exceeding|should\s+not\s+exceed|not\s+more\s+than|below|<|under|less\s+than|<=|max|maximum|up\s+to|upto|above|>|greater\s+than|>=|min|minimum|at\s*least|more\s+than)?\s*|max\s*age\s*[:\-–—]?\s*|min\s*age\s*[:\-–—]?\s*)\d{2}\s*(?:years?\s*(?:of\s+age|old)?|yrs?\s*(?:old)?)?\b",
+        " ", t, flags=re.I
+    )
+    return t
+
+
+def parse_exclusion_terms(exclude_keywords: Optional[str], additional_info: Optional[str]) -> List[str]:
+    """
+    Extracts negative / exclusion terms from the dedicated 'exclude_keywords' input field
+    and/or natural language exclusion phrases in 'additional_info'.
+    Examples:
+      - 'Nepal, PHP, Accenture' -> ['Nepal', 'PHP', 'Accenture']
+      - 'Candidate should not be from Nepal or worked in Nepal' -> ['Nepal']
+      - 'Exclude: TCS, Infosys' -> ['TCS', 'Infosys']
+    """
+    terms = set()
+    # 1. Dedicated input field
+    if exclude_keywords and exclude_keywords.strip():
+        parts = re.split(r"[,;\n|]+", exclude_keywords.strip())
+        for p in parts:
+            clean = p.strip()
+            if clean and len(clean) >= 2:
+                terms.add(clean)
+
+    # 2. Extract from additional_info if present
+    if additional_info and additional_info.strip():
+        text = additional_info.strip()
+        # Pattern 1: 'exclude: Nepal, PHP' or 'excluding TCS, Wipro' or 'do not include Contractor'
+        for m in re.finditer(r"\b(?:exclude|excluding|exclusion|do\s+not\s+include)\s*[:\-–—]?\s*([^.\n;]+)", text, re.I):
+            matched = m.group(1).strip()
+            for part in re.split(r"[,;/]+|(?:\s+and\s+)", matched):
+                clean = re.sub(r"\b(candidates?|profiles?|resumes?)\b", "", part, flags=re.I).strip()
+                if clean and len(clean) >= 2 and clean.lower() not in ["candidates", "resumes", "profiles"]:
+                    terms.add(clean)
+
+        # Pattern 2: 'should not be from Nepal or worked in Nepal' / 'not from Nepal'
+        for m in re.finditer(r"\b(?:should\s+not\s+be\s+from|must\s+not\s+be\s+from|not\s+from|not\s+worked\s+in|should\s+not\s+have\s+worked\s+in)\s+([^.\n;]+)", text, re.I):
+            matched = m.group(1).strip()
+            for part in re.split(r"\b(?:or\s+worked\s+in|or|and|nor)\b", matched, flags=re.I):
+                clean = part.strip()
+                if clean and len(clean) >= 2:
+                    terms.add(clean)
+
+    # Filter out stopwords
+    stopwords = {"a", "an", "the", "any", "all", "of", "in", "at", "from", "to", "for", "with", "candidate", "candidates"}
+    final_terms = []
+    for t in sorted(terms):
+        cleaned_term = " ".join([w for w in t.split() if w.lower() not in stopwords])
+        if cleaned_term and len(cleaned_term) >= 2:
+            final_terms.append(cleaned_term)
+    return list(dict.fromkeys(final_terms))
+
+
+def check_candidate_excluded(payload: dict, exclusion_terms: List[str]) -> Tuple[bool, Optional[str], Optional[str]]:
+    """
+    Checks if a candidate's profile matches any exclusion term.
+    Returns: (is_excluded, matched_term, matched_detail)
+    """
+    if not exclusion_terms or not payload:
+        return False, None, None
+
+    for term in exclusion_terms:
+        # Special support for country demonyms like Nepal -> Nepali, Nepalese, Kathmandu
+        if term.lower() == "nepal":
+            pat = re.compile(r"\b(?:nepal|nepali|nepalese|kathmandu)\b", re.IGNORECASE)
+        else:
+            pat = re.compile(r"\b" + re.escape(term) + r"\b", re.IGNORECASE)
+
+        # 1. Nationality / Citizenship / Location
+        for f in ["nationality", "citizenship", "location"]:
+            v = payload.get(f)
+            if v and isinstance(v, str) and pat.search(v):
+                return True, term, f"{f.capitalize()}: {v}"
+
+        # 2. Work Experience (Role, Company, Responsibilities)
+        we_list = payload.get("work_experience") or []
+        for we in we_list:
+            if isinstance(we, dict):
+                c = we.get("company") or ""
+                r = we.get("role") or ""
+                if pat.search(c) or pat.search(r):
+                    return True, term, f"Company/Role: {r} @ {c}"
+                for resp in (we.get("responsibilities") or []):
+                    if pat.search(str(resp)):
+                        return True, term, f"Work: {str(resp)[:50]}..."
+
+        # 3. Company details list
+        for line in (payload.get("company_details") or []):
+            if pat.search(str(line)):
+                return True, term, f"Company History: {str(line)[:50]}..."
+
+        # 4. Education & Degrees
+        for edu in (payload.get("EDUCATION") or []) + (payload.get("degree") or []):
+            if pat.search(str(edu)):
+                return True, term, f"Education: {str(edu)[:50]}..."
+
+        # 5. Skills
+        for s in (payload.get("skills") or []):
+            if pat.search(str(s)):
+                return True, term, f"Skill: {s}"
+
+        # 6. Designations
+        for d in (payload.get("designation") or []):
+            if pat.search(str(d)):
+                return True, term, f"Designation: {d}"
+
+        # 7. Summary
+        summary = payload.get("summary") or ""
+        if summary and pat.search(summary):
+            return True, term, f"Summary mentioning '{term}'"
+
+        # 8. Languages & Achievements
+        for lang in (payload.get("languages") or []):
+            if pat.search(str(lang)):
+                return True, term, f"Language: {lang}"
+        for ach in (payload.get("Achievements") or []):
+            if pat.search(str(ach)):
+                return True, term, f"Profile note: {str(ach)[:50]}..."
+
+        # 9. Fallback raw text
+        raw_text = payload.get("raw_text") or payload.get("text") or ""
+        if raw_text and pat.search(raw_text):
+            return True, term, f"Content mentioning '{term}'"
+
+    return False, None, None
+
+
+BAD_NAME_KEYWORDS = {
+    'marital', 'status', 'ctc', 'present', 'overview', 'tech', 'skills', 'certification', 
+    'salesforce', 'curriculum', 'vitae', 'resume', 'profile', 'summary', 'experience',
+    'education', 'declaration', 'personal', 'details', 'objective', 'candidate', 'none', 
+    'null', 'technically', 'family', 'white belt', 'six sigma', 'employement', 'employment',
+    'contact', 'job overview', 'job description', 'description', 'email', 'email-', 'reference', 
+    'proficient', 'bfsi', 'docker', 'chatbot', 'vmionit', 's hr p', 'recently', 'joined', 'working',
+    # Job duties, action tasks, verbs
+    'automate', 'tasks', 'task', 'administration', 'systems', 'system', 'management',
+    'operations', 'architecture', 'engineering', 'development', 'maintenance', 'implementation',
+    'implementing', 'designing', 'monitoring', 'administering', 'consultant', 'specialist',
+    'developer', 'engineer', 'architect', 'analyst', 'lead', 'executive', 'manager', 'head',
+    'director', 'officer', 'trainer', 'trainee', 'intern', 'associate', 'practitioner',
+    # Tech acronyms & frameworks
+    'bi mobile', 'power bi', 'bi', 'mobile', 'cloud', 'azure', 'aws', 'sql', 'dax', 'figma', 'tableau',
+    'devops', 'react', 'full stack', 'frontend', 'backend', 'telecom', 'network', 'security',
+    'cyber', 'soc', 'audit', 'delivery', 'financial', 'banking', 'refinery', 'equipment',
+    'failure', 'prediction', 'solutions', 'services', 'technology', 'technologies',
+    'limited', 'ltd', 'pvt', 'inc', 'corp', 'corporation', 'bank', 'company', 'indusind',
+    # Non-name headers & locations
+    'doc wa', 'wa', 'doc', 'pragati ki nayi pehchaan', 'nayi pehchaan', 'muzaffarpur bihar',
+    'buxar bihar', 'bihar', 'address sagwar', 'address', 'personal details', 'family details',
+    'ii family details', 'letter of engagement', 'fixed term', 'signature', 'refinery equipment failure prediction',
+    'permanent address', 'talent acquisition', 'procurement and supply', 'statutory audit', 'information security',
+    'mtandt limited', 'nangloi delhi', 'delhi', 'mumbai', 'pune', 'in international', 'mba in'
+}
+
+COMMON_SURNAMES_REGEX = (
+    r"^(.*)(shaikh|singh|sharma|kumar|verma|gupta|patel|shah|jain|tiwari|pandey|mishra|"
+    r"yadav|agarwal|agrawal|khandelwal|singhal|bisht|rawat|joshi|bhatia|shukla|tripathi|"
+    r"mandal|kumari|kaur|ali|khan|ahmed|ansari|giri|dwivedi|dubey|nandwadekar|sarode|kumawat|"
+    r"choudhary|chowdhury|das|sen|ghosh|mukherjee|banerjee|nair|pillai|reddy|rao|naidu)$"
+)
+
+
+def clean_extracted_name(name: str) -> str:
+    if not name:
+        return ""
+    words = [w.capitalize() for w in name.strip().split() if w]
+    return " ".join(words)
+
+
+def is_bad_candidate_name(name: str) -> bool:
+    if not name:
+        return True
+    low = name.strip().lower()
+    if low in ["none", "null", "candidate", ""]:
+        return True
+    toks = low.split()
+    if len(toks) > 4 or len(toks) < 1:
+        return True
+    if len(toks) >= 4 and all(len(t) == 1 for t in toks):
+        return True
+    if any(t in ["hr", "hrp"] for t in toks):
+        return True
+    if bool(re.search(r"[^a-zA-Z\s.\'-]", name)):
+        return True
+    if len(low) < 3:
+        return True
+
+    for k in BAD_NAME_KEYWORDS:
+        if " " in k:
+            if k in low:
+                return True
+        else:
+            if re.search(r"\b" + re.escape(k) + r"\b", low):
+                return True
+    return False
+
+
+def extract_name_from_filename(filename: str) -> str:
+    if not filename:
+        return ""
+    stem = filename.rsplit(".", 1)[0]
+
+    # Skip generic camera, WhatsApp, scanner, screenshot, placeholder, or numeric document names
+    if re.match(r"^(?:DOC|IMG|VID|WA|WP|SCAN|SCANNER|SCREENSHOT|CAMSCANNER|DOCUMENT|NEW|TEMP|IMAGE|FILE|DESKTOP|UNTITLED|PROJECT|AREA)[\d\-_.]", stem, re.I):
+        return ""
+    if re.match(r"^(?:PROJECT|RESUME|CV|BIODATA|DOCUMENT|FILE|AREA[-_ ]SALES[-_ ]MANAGER)[\d\-_.]*$", stem, re.I):
+        return ""
+    if re.match(r"^[\d\-_.]+$", stem):
+        return ""
+
+    m_proj = re.search(r"Project Details[- ]+([A-Za-z ]+)", stem, re.I)
+    if m_proj:
+        return clean_extracted_name(m_proj.group(1))
+
+    # Strip known document prefixes & parentheticals
+    stem = re.sub(r"^(?:CV|Resume|Biodata)[\s_–—|-]+", "", stem, flags=re.I).strip()
+    stem = re.sub(r"^(?:CS|CA|Dr|Mr|Mrs|Ms|Officer)\s*[-:]?\s*", "", stem, flags=re.I).strip()
+    stem = re.sub(r"\(.*?\)", "", stem).strip()
+
+    # 1. Pattern: Naukri_FirstNameLastName[... or Naukri_FirstName_LastName...
+    m_naukri = re.match(r"Naukri_([A-Za-z]+)(?:\[.*)?$", stem)
+    if m_naukri:
+        raw = m_naukri.group(1)
+        spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", raw)
+        return clean_extracted_name(spaced)
+        
+    if "__" in stem:
+        stem = stem.split("__")[0]
+
+    parts = re.split(r"[_–—|]+", stem)
+    stop_words = {
+        "resume", "cv", "intileo", "technologies", "technology", "llp", "pvt", "ltd", 
+        "stonex", "stonelam", "gia", "gt", "rbm", "pune", "smfg", "mis", "updated", 
+        "latest", "final", "gad", "uk", "aud", "am1", "am2", "am", "ludhiana", "data", 
+        "engineer", "full", "stack", "developer", "architect", "manager", "solution", 
+        "no", "contact", "opex", "jd", "desktop", "associate", "operations", "senior", 
+        "lead", "executive", "hr", "hrbp", "gm", "audit", "finance", "project", "salesforce", 
+        "dev", "consultant", "specialist", "analyst", "vp", "avp", "officer", "trainee",
+        "power", "bi", "react", "reactnative", "native", "vice", "president", "cmo", "ui", "ux",
+        "seo", "sr", "jr", "bm", "hamirpur", "appsec", "doc", "docx", "pdf", "cvs", "cvv",
+        "learning", "development", "ta", "mishr", "young", "newer", "addedskills", "word"
+    }
+
+    cand_words = []
+    for part in parts:
+        p_clean = re.sub(r"^(?:JD|CA|CS|Dr|Mr|Mrs|Ms)\s*[-:]?\s*", "", part.strip(), flags=re.I).strip()
+        if not p_clean:
+            continue
+        spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", p_clean)
+        words = re.split(r"[\s\-]+", spaced)
+        
+        has_stop = False
+        part_valid = []
+        for w in words:
+            w_clean = re.sub(r"[^a-zA-Z]", "", w)
+            if not w_clean or w_clean.lower() in stop_words:
+                has_stop = True
+                break
+            part_valid.append(w_clean)
+            
+        if has_stop:
+            if not cand_words and part_valid:
+                cand_words.extend(part_valid)
+            break
+        cand_words.extend(part_valid)
+        if len(cand_words) >= 4:
+            break
+            
+    if 1 <= len(cand_words) <= 4:
+        return clean_extracted_name(" ".join(cand_words[:4]))
+        
+    all_words = stem.replace("_", " ").replace("-", " ").split()
+    cand_words = []
+    for w in all_words:
+        w_clean = re.sub(r"[^a-zA-Z]", "", w)
+        if not w_clean or w_clean.lower() in stop_words:
+            if len(cand_words) >= 2:
+                break
+            else:
+                continue
+        cand_words.append(w_clean)
+        if len(cand_words) == 3:
+            break
+    if 1 <= len(cand_words) <= 3:
+        return clean_extracted_name(" ".join(cand_words))
+        
+    return ""
+
+
+def extract_name_from_email(email: Optional[str]) -> str:
+    if not email:
+        return ""
+    candidates = []
+    for em in email.split("/"):
+        em = em.strip().split(",")[0].strip()
+        if "@" not in em:
+            continue
+        user_part, domain_part = em.split("@", 1)
+        user_clean = re.sub(r"\d+", "", user_part)
+        
+        # Check separated by dots/hyphens/underscores
+        parts = re.split(r"[\._\-]+", user_clean)
+        valid_parts = [p.capitalize() for p in parts if len(p) >= 2 and p.isalpha() and p.lower() not in {"gmail", "yahoo", "mail", "resume", "outlook"}]
+        if 2 <= len(valid_parts) <= 3:
+            prio = 2 if any(d in domain_part.lower() for d in ["gmail", "yahoo", "hotmail", "outlook"]) else 1
+            candidates.append((prio, " ".join(valid_parts)))
+            continue
+            
+        # Check joined first+last name using common surnames
+        m_sur = re.match(COMMON_SURNAMES_REGEX, user_clean, re.I)
+        if m_sur:
+            f, s = m_sur.group(1), m_sur.group(2)
+            if len(f) >= 3 and len(s) >= 3 and f.isalpha() and s.isalpha():
+                prio = 2 if any(d in domain_part.lower() for d in ["gmail", "yahoo", "hotmail", "outlook"]) else 1
+                candidates.append((prio, f"{f.capitalize()} {s.capitalize()}"))
+                
+    if candidates:
+        candidates.sort(key=lambda x: x[0], reverse=True)
+        return candidates[0][1]
+    return ""
+
+
+def resolve_candidate_display_name(raw_name: Optional[str], file_name: Optional[str], email: Optional[str], text: str = "") -> str:
+    clean_raw = str(raw_name or "").strip()
+    clean_raw = re.sub(r"^(?:[A-Za-z]\s+)?(?:CA|CS|Dr|Mr|Mrs|Ms)\.?\s+", "", clean_raw, flags=re.I).strip()
+    
+    bad = is_bad_candidate_name(clean_raw)
+    fn_name = extract_name_from_filename(file_name or "")
+    em_name = extract_name_from_email(email or "")
+    
+    # If raw_name is bad, try fn_name, then text, then em_name
+    if bad:
+        if fn_name and not is_bad_candidate_name(fn_name):
+            return fn_name
+        if text:
+            m = re.search(r"\bDear\s+([A-Z][a-z]+)\b", text)
+            dear_name = m.group(1) if m else ""
+            for line in text.splitlines()[:20]:
+                line = line.strip()
+                if re.match(r"^[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3}$", line):
+                    if not is_bad_candidate_name(line):
+                        if dear_name and dear_name.lower() in line.lower():
+                            return line
+                        if not dear_name:
+                            return line
+            if dear_name and not is_bad_candidate_name(dear_name):
+                return dear_name
+        if em_name and not is_bad_candidate_name(em_name):
+            return em_name
+        return clean_raw if clean_raw and clean_raw.lower() != "none" else "Candidate"
+        
+    # If raw_name is single word (e.g. "Pallavi" or "Alok"), expand if fn_name or em_name matches
+    toks = clean_raw.split()
+    if len(toks) == 1:
+        if fn_name and len(fn_name.split()) >= 2 and not is_bad_candidate_name(fn_name):
+            return fn_name
+        if em_name and len(em_name.split()) >= 2 and not is_bad_candidate_name(em_name):
+            return em_name
+            
+    return clean_raw
+
 # Directories
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
@@ -110,6 +501,29 @@ STATIC_DIR = BASE_DIR / "static"
 RESUMES_DIR = BASE_DIR / "resumes"
 MODELS_DIR = BASE_DIR / "models"
 MODELS_DIR.mkdir(exist_ok=True)
+audit_logger = AuditLogger(BASE_DIR)
+ADMIN_LOG_KEY = os.getenv("ADMIN_LOG_KEY", "").strip()
+
+
+def verify_admin_log_access(request: Request) -> None:
+    """
+    Restricts internal audit log endpoints strictly to the server admin:
+      - If ADMIN_LOG_KEY is configured in .env: requires matching X-Admin-Key header or ?admin_key= query param.
+      - Otherwise: allows ONLY direct localhost connections (127.0.0.1 / ::1) with no reverse-proxy headers.
+    """
+    if ADMIN_LOG_KEY:
+        provided = (request.headers.get("x-admin-key") or request.query_params.get("admin_key") or "").strip()
+        if not provided or not secrets.compare_digest(provided, ADMIN_LOG_KEY):
+            raise HTTPException(status_code=403, detail="Audit logs are restricted to admin only.")
+        return
+
+    client_ip = request.client.host if request.client else ""
+    has_proxy_hdr = bool(request.headers.get("x-forwarded-for") or request.headers.get("x-real-ip"))
+    if client_ip not in ("127.0.0.1", "::1") or has_proxy_hdr:
+        raise HTTPException(
+            status_code=403,
+            detail="Audit logs are restricted to localhost/admin only. Set ADMIN_LOG_KEY in .env for remote admin access."
+        )
 
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", 8000))
@@ -364,19 +778,19 @@ def extract_experience_from_jd(jd_text: str) -> Tuple[Optional[float], Optional[
         if 0 < mn <= 35.0:
             return mn, None, f"{mn}+ years"
 
-    # Priority 3: 'X to Y years of experience' or 'X-Y years experience' or '(4 – 6) years of experience'
-    for p3 in re.finditer(r"[\(\[]?\s*(\d+(?:\.\d+)?)\s*" + dash_re + r"\s*(\d+(?:\.\d+)?)\s*[\)\]]?\s*(?:years?|yrs?)\s*(?:of)?\s*(?:relevant|hands-on|industry|work)?\s*experience", text):
+    # Priority 3: 'X to Y years of experience' or 'X-Y years experience' or 'X-Y years of post-qualification experience'
+    for p3 in re.finditer(r"[\(\[]?\s*(\d+(?:\.\d+)?)\s*" + dash_re + r"\s*(\d+(?:\.\d+)?)\s*[\)\]]?\s*(?:years?|yrs?)\s*(?:of)?\s*(?:relevant|hands-on|industry|work|post[\-\s]?qualification|total|overall)?\s*experience", text):
         mn, mx = float(p3.group(1)), float(p3.group(2))
         if mn <= 35.0 and mx <= 35.0 and mn <= mx:
             return mn, mx, f"{mn} - {mx} years"
 
     # Priority 4: 'X+ years of experience' or 'at least X years of experience'
-    for p4 in re.finditer(r"(\d+(?:\.\d+)?)\s*\+\s*(?:years?|yrs?)\s*(?:of)?\s*(?:relevant|hands-on|industry|work)?\s*experience", text):
+    for p4 in re.finditer(r"(\d+(?:\.\d+)?)\s*\+\s*(?:years?|yrs?)\s*(?:of)?\s*(?:relevant|hands-on|industry|work|post[\-\s]?qualification|total|overall)?\s*experience", text):
         mn = float(p4.group(1))
         if mn <= 35.0:
             return mn, None, f"{mn}+ years"
 
-    for p4_min in re.finditer(r"(?:minimum|min|at\s*least)\s*(\d+(?:\.\d+)?)\s*(?:years?|yrs?)\s*(?:of)?\s*(?:relevant|hands-on|industry|work)?\s*experience", text):
+    for p4_min in re.finditer(r"(?:minimum|min|at\s*least)\s*(\d+(?:\.\d+)?)\s*(?:years?|yrs?)\s*(?:of)?\s*(?:relevant|hands-on|industry|work|post[\-\s]?qualification|total|overall)?\s*experience", text):
         mn = float(p4_min.group(1))
         if mn <= 35.0:
             return mn, None, f"{mn}+ years"
@@ -731,7 +1145,10 @@ def resolve_experience_filter(
                 "max_experience": None,
                 "label": "Any Experience (All candidates)"
             }
-        mn, mx, lbl = extract_experience_from_text(experience_text)
+        cleaned_exp = clean_out_age_expressions(experience_text.strip())
+        mn, mx, lbl = extract_experience_from_text(cleaned_exp)
+        if mn is None and mx is None:
+            mn, mx, lbl = extract_experience_from_jd(cleaned_exp)
         if mn is not None or mx is not None:
             return {
                 "source": "text_input",
@@ -743,9 +1160,10 @@ def resolve_experience_filter(
 
     # 2. Check additional_info for an experience override
     if additional_info and additional_info.strip():
-        mn, mx, lbl = extract_experience_from_text(additional_info.strip())
+        cleaned_info = clean_out_age_expressions(additional_info.strip())
+        mn, mx, lbl = extract_experience_from_jd(cleaned_info)
         if mn is None and mx is None:
-            mn, mx, lbl = extract_experience_from_jd(additional_info.strip())
+            mn, mx, lbl = extract_experience_from_text(cleaned_info)
         if mn is not None or mx is not None:
             return {
                 "source": "additional_info_override",
@@ -757,7 +1175,8 @@ def resolve_experience_filter(
 
     # 3. Check JD auto-detect
     if jd_text:
-        mn, mx, lbl = extract_experience_from_jd(jd_text)
+        cleaned_jd = clean_out_age_expressions(jd_text)
+        mn, mx, lbl = extract_experience_from_jd(cleaned_jd)
         if mn is not None or mx is not None:
             return {
                 "source": "jd_auto_detected",
@@ -786,6 +1205,26 @@ def resolve_experience_filter(
     }
 
 
+AMBIGUOUS_PROSE_SKILLS = {
+    "make", "go", "act", "aim", "ace", "can", "box", "rest", "fast", "air", "chef", "base", "flow"
+}
+
+
+def skill_matches_jd_text(skill: str, jd_text: str, jd_lower: str) -> bool:
+    """
+    Matches a skill against the JD text while preventing common English prose words
+    (e.g. 'What will make this journey...') from matching tool names like 'Make' or 'Go'.
+    """
+    s_clean = skill.strip()
+    if not s_clean:
+        return False
+    s_low = s_clean.lower()
+    if s_low in AMBIGUOUS_PROSE_SKILLS:
+        # Require uppercase/TitleCase tool mention or explicit programming/tool context, not lowercase prose
+        return bool(re.search(r"(?<![a-zA-Z])" + re.escape(s_clean) + r"(?![a-zA-Z])", jd_text))
+    return bool(re.search(r"\b" + re.escape(s_low) + r"\b", jd_lower))
+
+
 ROLE_FAMILY_MAP = {
     "analyst": ["analyst", "analysts", "analytics", "analysis", "bi developer", "power bi", "business intelligence"],
     "analytics": ["analyst", "analysts", "analytics", "analysis", "data science", "data scientist"],
@@ -808,39 +1247,54 @@ ROLE_FAMILY_MAP = {
 
 def eval_role_alignment(jd_title: str, cand_desigs: List[str], cand_summary: str = "") -> float:
     """
-    Evaluates role & designation alignment (out of 25.0 points).
-    Prioritizes actual candidate designations over freeform summary text.
-    Uses multi-word phrases and role family stems to avoid false substring matches.
+    Evaluates complete role & designation alignment (out of 25.0 points).
+    Prioritizes actual candidate designations over freeform summary text,
+    strips false compound phrases (e.g. 'Sales Cloud', 'Commercial Vehicle'),
+    and enforces cross-domain clash rules BEFORE positive role scoring.
     """
     if not jd_title or jd_title == "Target Role":
         return 18.0
 
-    desig_str = " ".join(cand_desigs).lower()
+    desig_str = " ".join([str(d) for d in cand_desigs if d]).lower()
+    recent_desig_str = " ".join([str(d) for d in cand_desigs[:2] if d]).lower()
     sum_str = (cand_summary or "").lower()
     full_str = f"{desig_str} {sum_str}"
     jd_lower = jd_title.lower()
 
-    # Pre-clean false compound phrases
+    # Pre-clean false compound phrases so tech/finance product terms never masquerade as role titles
+    false_compounds = [
+        "data structure", "data structures", "data centre", "data center",
+        "audit trail", "audit log",
+        "sales cloud", "salesforce.com", "salesforce", "sales force",
+        "commercial vehicle", "commercial vehicles", "commercial banking",
+        "commercial loan", "commercial lending",
+        "revenue cycle", "revenue assurance", "revenue accounting"
+    ]
     cleaned_desig = desig_str
-    for false_compound in ["data structure", "data structures", "data centre", "data center", "audit trail", "audit log"]:
-        cleaned_desig = cleaned_desig.replace(false_compound, "")
+    cleaned_recent = recent_desig_str
+    cleaned_sum = sum_str
+    for fc in false_compounds:
+        cleaned_desig = cleaned_desig.replace(fc, " ")
+        cleaned_recent = cleaned_recent.replace(fc, " ")
+        cleaned_sum = cleaned_sum.replace(fc, " ")
+    cleaned_full = f"{cleaned_desig} {cleaned_sum}"
 
     # Check for cross-domain clashes
     is_clashing = False
     if any(k in jd_lower for k in ["legal", "secretary", "counsel"]):
-        if any(w in full_str for w in ["sales specialist", "sales manager", "it auditor", "boomi developer", "oracle financial", "architect"]):
+        if any(w in cleaned_full for w in ["sales specialist", "sales manager", "it auditor", "boomi developer", "oracle financial", "architect"]):
             is_clashing = True
     elif "audit" in jd_lower:
-        if any(w in full_str for w in ["sales specialist", "boomi developer", "software developer", "legal counsel"]):
+        if any(w in cleaned_full for w in ["sales specialist", "boomi developer", "software developer", "legal counsel"]):
             is_clashing = True
     elif any(k in jd_lower for k in ["engineer", "developer", "data scientist"]):
-        if any(w in full_str for w in ["sales specialist", "company secretary", "legal head"]):
+        if any(w in cleaned_full for w in ["sales specialist", "company secretary", "legal head"]):
             is_clashing = True
     elif any(k in jd_lower for k in ["pilot", "captain", "aviation", "flight"]):
-        if any(w in full_str for w in ["developer", "programmer", "secretary", "accountant", "auditor", "sales"]):
+        if any(w in cleaned_full for w in ["developer", "programmer", "secretary", "accountant", "auditor", "sales"]):
             is_clashing = True
     elif "analyst" in jd_lower:
-        if any(w in full_str for w in ["audit manager", "article assistant", "company secretary", "legal head", "legal manager", "radar system"]):
+        if any(w in cleaned_full for w in ["audit manager", "article assistant", "company secretary", "legal head", "legal manager", "radar system"]):
             is_clashing = True
 
     if is_clashing:
@@ -848,28 +1302,43 @@ def eval_role_alignment(jd_title: str, cand_desigs: List[str], cand_summary: str
 
     # High-precision evaluation for Business Development & Sales roles
     if any(k in jd_lower for k in ["business development", "sales", "vp bd", "commercial director", "revenue officer", "client acquisition"]):
-        sales_kw = [
-            "sales", "business development", "bd", "account manager", "key account",
-            "client relationship", "client acquisition", "commercial", "revenue",
-            "channel management", "channel sales", "zonal sales", "regional sales",
-            "store operations", "retail operations", "expansion"
+        # Complete Sales/BD role phrases (avoiding ambiguous single words like bare 'commercial' or 'expansion')
+        sales_role_kw = [
+            "sales", "business development", "bd", "account manager", "account director", "key account",
+            "client relationship", "client acquisition",
+            "commercial director", "commercial head", "commercial manager", "commercial sales",
+            "revenue officer", "revenue head", "revenue growth",
+            "channel management", "channel sales", "zonal sales", "regional sales", "area sales",
+            "territory manager", "store operations", "retail operations",
+            "national expansion", "expansion head", "business expansion"
         ]
         cand_has_sales_desig = any(
             bool(re.search(r"\b" + re.escape(w) + r"\b", cleaned_desig))
-            for w in sales_kw
+            for w in sales_role_kw
+        )
+        cand_has_recent_sales = any(
+            bool(re.search(r"\b" + re.escape(w) + r"\b", cleaned_recent))
+            for w in sales_role_kw
         )
         cand_has_sales_sum = any(
-            bool(re.search(r"\b" + re.escape(w) + r"\b", sum_str))
+            bool(re.search(r"\b" + re.escape(w) + r"\b", cleaned_sum))
             for w in ["sales", "business development", "b2b sales", "revenue growth", "client acquisition", "luxury sales", "channel sales", "sales leader", "retail professional"]
         )
         clash_terms = [
             "software", "developer", "architect", "engineer", "devops", "cloud", "data analyst", "bi developer",
+            "cto", "cio", "chief digital and information officer", "chief information officer", "chief technology officer",
+            "head it", "it head", "it manager", "application support", "project lead", "digital lending",
             "hr business partner", "human resources", "talent acquisition", "recruiter", "hr manager", "hr head", "agm hr",
             "legal counsel", "company secretary", "advocate", "lawyer",
             "internal audit", "audit manager", "auditor", "article assistant"
         ]
+        # Enforce clash check if recent/primary roles belong to IT/Engineering/HR/Legal/Audit without an explicit recent Sales/BD role
+        recent_has_clash = any(bool(re.search(r"\b" + re.escape(w) + r"\b", cleaned_recent)) for w in clash_terms)
+        if recent_has_clash and not cand_has_recent_sales:
+            return 3.5
+
         if not cand_has_sales_desig and not cand_has_sales_sum:
-            if any(w in cleaned_desig for w in clash_terms):
+            if any(bool(re.search(r"\b" + re.escape(w) + r"\b", cleaned_desig)) for w in clash_terms):
                 return 3.5
             return 4.0
         if cand_has_sales_desig:
@@ -879,21 +1348,29 @@ def eval_role_alignment(jd_title: str, cand_desigs: List[str], cand_summary: str
             return 12.0
 
     # Core title phrase check (e.g. "data analyst" directly in designations)
-    core_title = re.sub(r"\b(senior|sr|lead|head|junior|jr|associate|assistant|manager|director|general|chief|officer|executive)\b", "", jd_lower).strip()
+    core_title = re.sub(r"\b(senior|sr|lead|head|junior|jr|associate|assistant|deputy|asst|vice|president|manager|director|general|chief|officer|executive)\b", "", jd_lower).strip()
     core_title = re.sub(r"\s+", " ", core_title)
     if core_title and len(core_title) >= 4 and core_title in cleaned_desig:
-        base = 24.0 if any(k in desig_str for k in ["head", "manager", "senior", "sr.", "sr ", "lead", "director"]) else 21.0
+        base = 24.0 if any(k in desig_str for k in ["head", "manager", "senior", "sr.", "sr ", "lead", "director", "vice president", "vp"]) else 21.0
         return round(base, 1)
 
-    # Exclude non-role words and generic descriptors
+    # Exclude non-role words and generic seniority descriptors so generic words alone never match a role
     non_role_words = {
-        "general", "manager", "senior", "lead", "head", "associate", "officer", 
-        "executive", "role", "title", "and", "the", "for", "with", "target",
+        "general", "manager", "senior", "lead", "head", "associate", "officer",
+        "executive", "vice", "president", "chief", "deputy", "asst",
+        "role", "title", "and", "the", "for", "with", "target",
         "commercial", "international", "national", "global", "corporate", "business",
         "specialist", "assistant", "junior", "level", "group", "team", "services",
         "system", "systems", "solutions", "operations", "practice", "center"
     }
     jd_words = [w for w in re.findall(r"\b[a-zA-Z]{3,}\b", jd_lower) if w not in non_role_words]
+    if not jd_words:
+        seniority_only = {
+            "general", "manager", "senior", "lead", "head", "associate", "officer",
+            "executive", "vice", "president", "chief", "deputy", "asst", "assistant",
+            "junior", "specialist", "role", "title", "and", "the", "for", "with", "target", "level"
+        }
+        jd_words = [w for w in re.findall(r"\b[a-zA-Z]{3,}\b", jd_lower) if w not in seniority_only]
     if not jd_words:
         return 16.0
 
@@ -979,7 +1456,7 @@ def eval_education_alignment(jd_reqs: Set[str], cand_degrees: List[str], cand_ed
     if re.search(r"\b(?:CS|COMPANY SECRETARY|ICSI|ACS|FCS)\b", cand_str): cand_has.add("CS")
     if re.search(r"\b(?:CA|CHARTERED ACCOUNTANT|ICAI|ACA|FCA)\b", cand_str): cand_has.add("CA")
     if re.search(r"\b(?:B\.TECH|BTECH|B\.E\.|BE|M\.TECH|MTECH|MCA|BCA|COMPUTER SCIENCE)\b", cand_str): cand_has.add("TECH")
-    if re.search(r"\b(?:MBA|PGDM)\b", cand_str): cand_has.add("MGMT")
+    if re.search(r"\b(?:MBA|M\.B\.A\.|PGDM|PGDBM|PGP|MMS)\b", cand_str): cand_has.add("MGMT")
     if re.search(r"\b(?:MBBS|MD|MS)\b", cand_str): cand_has.add("MED")
 
     matched = cand_has.intersection(jd_reqs)
@@ -1040,9 +1517,10 @@ def compute_composite_match_score(
     cand_exp = float(payload.get("total_experience", 0.0))
     all_skills = payload.get("skills", []) or []
     dom_skills = [s for s in all_skills if s.strip().lower() not in GENERIC_SOFT_SKILLS]
+    query_lower = query_text.lower()
     matched_domain_skills = [
         s for s in dom_skills 
-        if re.search(r"\b" + re.escape(s.strip().lower()) + r"\b", query_text.lower())
+        if skill_matches_jd_text(s, query_text, query_lower)
     ]
 
     role_pts = eval_role_alignment(jd_title, cand_desigs, cand_summary)
@@ -1236,6 +1714,7 @@ async def get_stats():
 @app.post("/api/match")
 async def match_jd(
     request: Request,
+    background_tasks: BackgroundTasks,
     jd_text: Optional[str] = Form(None),
     jd_file: Optional[UploadFile] = File(None),
     additional_info: Optional[str] = Form(None),
@@ -1246,6 +1725,7 @@ async def match_jd(
     experience: Optional[str] = Form(None),
     experience_text: Optional[str] = Form(None),
     mandatory_skills: Optional[str] = Form(None),
+    exclude_keywords: Optional[str] = Form(None),
     enable_rerank: Optional[bool] = Form(True)
 ):
     """
@@ -1259,16 +1739,20 @@ async def match_jd(
       2. application/json (Raw JSON body)
     """
     t_start = time.perf_counter()
+    search_id = str(uuid.uuid4())
+    client_ip = request.client.host if request.client else None
 
     content_type = request.headers.get("content-type", "").lower()
     eff_limit = 10
     raw_exp_text = ""
     legacy_min_exp = None
     eff_mandatory_skills = ""
+    eff_exclude_keywords = ""
     eff_additional_info = ""
     eff_target_role = ""
     query_text = ""
     source_filename = None
+    jd_file_bytes = None
     extraction_method = "Pasted Text / JSON Body"
     eff_enable_rerank = True
 
@@ -1281,6 +1765,7 @@ async def match_jd(
         eff_limit = int(body.get("limit", 10))
         raw_exp_text = str(body.get("experience") or body.get("experience_text") or "").strip()
         eff_additional_info = str(body.get("additional_info") or "").strip()
+        eff_exclude_keywords = str(body.get("exclude_keywords") or body.get("negative_keywords") or body.get("exclude") or "").strip()
         eff_target_role = str(body.get("target_role") or body.get("role") or "").strip()
         if body.get("min_experience") is not None:
             try:
@@ -1293,6 +1778,7 @@ async def match_jd(
         eff_limit = int(limit) if limit is not None else 10
         raw_exp_text = (experience_text or experience or "").strip()
         eff_additional_info = str(additional_info or "").strip()
+        eff_exclude_keywords = str(exclude_keywords or "").strip()
         eff_target_role = str(target_role or role or "").strip()
         if min_experience is not None:
             try:
@@ -1303,11 +1789,27 @@ async def match_jd(
         eff_enable_rerank = bool(enable_rerank) if enable_rerank is not None else True
 
         if jd_file and jd_file.filename:
-            source_filename = jd_file.filename
-            content = await jd_file.read()
+            source_filename = Path(jd_file.filename).name
+            jd_file_bytes = await jd_file.read()
             try:
-                query_text, extraction_method = extract_text_from_upload(jd_file.filename, content)
+                query_text, extraction_method = extract_text_from_upload(source_filename, jd_file_bytes)
             except Exception as e:
+                background_tasks.add_task(
+                    audit_logger.log_search,
+                    search_id=search_id,
+                    client_ip=client_ip,
+                    source_file=source_filename,
+                    jd_file_bytes=jd_file_bytes,
+                    extraction_method="Failed Upload Extraction",
+                    target_role_input=eff_target_role,
+                    experience_input=raw_exp_text,
+                    additional_info_input=eff_additional_info,
+                    exclude_keywords_input=eff_exclude_keywords,
+                    mandatory_skills_input=eff_mandatory_skills,
+                    limit_requested=eff_limit,
+                    enable_rerank=eff_enable_rerank,
+                    error_detail=str(e),
+                )
                 raise HTTPException(status_code=400, detail=f"Failed to read uploaded JD: {e}")
         elif jd_text:
             query_text = jd_text.strip()
@@ -1326,6 +1828,9 @@ async def match_jd(
         jd_text=query_text,
         legacy_min_exp=legacy_min_exp
     )
+
+    # 1b. Parse exclusion terms (from dedicated exclude_keywords or recruiter notes)
+    exclusion_terms = parse_exclusion_terms(eff_exclude_keywords, eff_additional_info)
 
     # 2. Extract keywords from JD to highlight matching skills
     jd_lower = query_text.lower()
@@ -1406,8 +1911,8 @@ async def match_jd(
     # 5. Stage 1: Fast Candidate Retrieval via Qdrant Bi-Encoder
     t_search_start = time.perf_counter()
     # Broaden Stage 1 pool so FlashRank has access to in-range, near-range, and demographic-tiered talent
-    base_pool = 100 if demo_criteria else 60
-    initial_fetch_limit = max(eff_limit * 6, base_pool) if (eff_enable_rerank and ranker) else max(eff_limit * 3, 30)
+    base_pool = 120 if (demo_criteria or exclusion_terms) else 60
+    initial_fetch_limit = max(eff_limit * 8, base_pool) if (eff_enable_rerank and ranker) else max(eff_limit * 4, 30)
     search_response = qdrant_client.query_points(
         collection_name=COLLECTION_NAME,
         query=query_vector,
@@ -1416,13 +1921,34 @@ async def match_jd(
     )
     t_search = time.perf_counter() - t_search_start
 
+    # Exclusion Filtering (Drop candidates matching negative/exclusion terms)
+    excluded_candidates_info = []
+    filtered_points = []
+    if exclusion_terms:
+        for pt in search_response.points:
+            p = pt.payload or {}
+            is_excl, matched_term, matched_detail = check_candidate_excluded(p, exclusion_terms)
+            if is_excl:
+                resolved_name = resolve_candidate_display_name(p.get("name"), p.get("file_name", ""), p.get("email"))
+                excluded_candidates_info.append({
+                    "id": pt.id,
+                    "name": resolved_name,
+                    "file_name": p.get("file_name", ""),
+                    "term": matched_term,
+                    "reason": matched_detail
+                })
+            else:
+                filtered_points.append(pt)
+    else:
+        filtered_points = list(search_response.points)
+
     # 6. Stage 2: Cross-Encoder Re-Ranking (FlashRank CPU)
     t_rerank = 0.0
     candidate_items = []
 
-    if eff_enable_rerank and ranker and search_response.points:
+    if eff_enable_rerank and ranker and filtered_points:
         passages = []
-        for pt in search_response.points:
+        for pt in filtered_points:
             p = pt.payload or {}
             desigs = ", ".join(p.get("designation", [])[:5])
             all_skills = p.get("skills", []) or []
@@ -1524,7 +2050,7 @@ async def match_jd(
 
         seen_identities = set()
         deduped_pts = []
-        for pt in search_response.points:
+        for pt in filtered_points:
             p = pt.payload or {}
             c_name = (p.get("name") or "").strip().lower()
             c_email = (p.get("email") or "").strip().lower()
@@ -1563,7 +2089,7 @@ async def match_jd(
 
         matched_skills = [
             s for s in candidate_skills
-            if re.search(r"\b" + re.escape(s.strip().lower()) + r"\b", jd_lower)
+            if skill_matches_jd_text(s, query_text, jd_lower)
         ]
         other_skills = [
             s for s in candidate_skills
@@ -1579,7 +2105,7 @@ async def match_jd(
             "score_breakdown": score_bd,
             "raw_score": round(raw_cosine, 4),
             "cross_encoder_score": round(cross_score, 4) if cross_score is not None else None,
-            "name": payload.get("name") or "Candidate",
+            "name": resolve_candidate_display_name(payload.get("name"), payload.get("file_name", ""), payload.get("email"), text=payload.get("raw_text") or payload.get("text") or ""),
             "file_name": payload.get("file_name", ""),
             "email": payload.get("email"),
             "mobile_number": payload.get("mobile_number"),
@@ -1610,16 +2136,54 @@ async def match_jd(
     except Exception:
         total_db_points = 0
 
+    role_source = "manual_override" if eff_target_role else ("auto_detected" if (jd_title and jd_title != "Target Role") else "none")
+    jd_quals_list = sorted(list(jd_reqs)) if jd_reqs else []
+    exclusions_payload = {
+        "applied_terms": exclusion_terms,
+        "excluded_count": len(excluded_candidates_info),
+        "excluded_candidates": excluded_candidates_info
+    }
+
+    background_tasks.add_task(
+        audit_logger.log_search,
+        search_id=search_id,
+        client_ip=client_ip,
+        source_file=source_filename,
+        jd_file_bytes=jd_file_bytes,
+        extraction_method=extraction_method,
+        jd_text=query_text,
+        jd_title=jd_title,
+        role_source=role_source,
+        target_role_input=eff_target_role,
+        experience_input=raw_exp_text,
+        additional_info_input=eff_additional_info,
+        exclude_keywords_input=eff_exclude_keywords,
+        mandatory_skills_input=eff_mandatory_skills,
+        limit_requested=eff_limit,
+        enable_rerank=eff_enable_rerank,
+        experience_filter=exp_filter,
+        demographics_filter=demo_criteria if demo_criteria else None,
+        exclusions=exclusions_payload,
+        jd_qualifications=jd_quals_list,
+        candidates=candidates,
+        total_time_ms=total_time_ms,
+        embed_time_ms=round(t_embed * 1000, 1),
+        search_time_ms=round(t_search * 1000, 1),
+        rerank_time_ms=round(t_rerank * 1000, 1),
+    )
+
     return {
         "success": True,
+        "search_id": search_id,
         "total_database_points": total_db_points,
         "total_matches": len(candidates),
         "jd_title": jd_title,
-        "role_source": "manual_override" if eff_target_role else ("auto_detected" if (jd_title and jd_title != "Target Role") else "none"),
-        "jd_qualifications": sorted(list(jd_reqs)) if jd_reqs else [],
+        "role_source": role_source,
+        "jd_qualifications": jd_quals_list,
         "experience_filter": exp_filter,
         "demographics_filter": demo_criteria if demo_criteria else None,
         "additional_info": eff_additional_info if eff_additional_info else None,
+        "exclusions": exclusions_payload,
         "total_time_ms": total_time_ms,
         "embed_time_ms": round(t_embed * 1000, 1),
         "search_time_ms": round(t_search * 1000, 1),
@@ -1685,15 +2249,18 @@ async def get_candidate_details(candidate_id: int):
     if not records:
         raise HTTPException(status_code=404, detail="Candidate not found")
 
-    return records[0].payload
+    payload = dict(records[0].payload or {})
+    payload["name"] = resolve_candidate_display_name(payload.get("name"), payload.get("file_name", ""), payload.get("email"), text=payload.get("raw_text") or payload.get("text") or "")
+    return payload
 
 
 @app.get("/api/resume/{file_name}")
 async def download_original_resume(file_name: str):
     """Serves the original resume file (PDF/DOCX/DOC) for browser preview or download."""
-    resume_path = RESUMES_DIR / file_name
+    safe_file_name = Path(file_name).name
+    resume_path = RESUMES_DIR / safe_file_name
     if not resume_path.exists():
-        raise HTTPException(status_code=404, detail=f"Resume file not found: {file_name}")
+        raise HTTPException(status_code=404, detail=f"Resume file not found: {safe_file_name}")
 
     # Determine media type
     ext = resume_path.suffix.lower()
@@ -1709,13 +2276,17 @@ async def download_original_resume(file_name: str):
     media_type = media_types.get(ext, "application/octet-stream")
     return FileResponse(
         path=str(resume_path),
-        filename=file_name,
+        filename=safe_file_name,
         media_type=media_type
     )
 
 
 @app.post("/api/resumes/upload")
-async def upload_and_ingest_resumes(files: List[UploadFile] = File(...)):
+async def upload_and_ingest_resumes(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    files: List[UploadFile] = File(...)
+):
     """
     Upload and incrementally ingest 1 or more new resumes (PDF, DOCX, DOC, PNG, JPG, TXT):
       1. Saves original file into resumes/ directory.
@@ -1729,6 +2300,7 @@ async def upload_and_ingest_resumes(files: List[UploadFile] = File(...)):
     if not files:
         raise HTTPException(status_code=400, detail="No files provided")
 
+    client_ip = request.client.host if request.client else None
     ingested_resumes = []
     errors = []
 
@@ -1736,7 +2308,7 @@ async def upload_and_ingest_resumes(files: List[UploadFile] = File(...)):
         if not upload_file.filename:
             continue
 
-        filename = upload_file.filename
+        filename = Path(upload_file.filename).name
         t_start = time.perf_counter()
 
         try:
@@ -1762,26 +2334,51 @@ async def upload_and_ingest_resumes(files: List[UploadFile] = File(...)):
             )
 
             t_total = time.perf_counter() - t_start
-            name = flat_record.get("name") or "Candidate"
+            name = resolve_candidate_display_name(flat_record.get("name"), filename, flat_record.get("email"), text=flat_record.get("raw_text") or flat_record.get("text") or "")
             exp = flat_record.get("total_experience", 0.0)
             skills = flat_record.get("skills", []) or []
+            desigs = flat_record.get("designation", []) or []
+            update_reasons = flat_record.get("update_reasons", [])
 
             ingested_resumes.append({
                 "id": point_id,
                 "name": name,
                 "file_name": filename,
                 "total_experience": exp,
-                "designations": flat_record.get("designation", []) or [],
+                "designations": desigs,
                 "skills_count": len(skills),
                 "skills_sample": skills[:8],
                 "email": flat_record.get("email"),
                 "mobile_number": flat_record.get("mobile_number"),
-                "update_reasons": flat_record.get("update_reasons", []),
+                "update_reasons": update_reasons,
                 "parsing_time_seconds": round(t_total, 2)
             })
+            background_tasks.add_task(
+                audit_logger.log_resume_upload,
+                client_ip=client_ip,
+                file_name=filename,
+                point_id=point_id,
+                resolved_name=name,
+                total_experience=exp,
+                designations=desigs,
+                skills_count=len(skills),
+                email=flat_record.get("email"),
+                mobile_number=flat_record.get("mobile_number"),
+                update_reasons=update_reasons,
+                parsing_time_seconds=round(t_total, 2),
+                status="success",
+            )
 
         except Exception as e:
             errors.append({"file_name": filename, "error": str(e)})
+            background_tasks.add_task(
+                audit_logger.log_resume_upload,
+                client_ip=client_ip,
+                file_name=filename,
+                parsing_time_seconds=round(time.perf_counter() - t_start, 2),
+                status="error",
+                error_detail=str(e),
+            )
 
     # Fetch updated collection stats
     try:
@@ -1797,6 +2394,27 @@ async def upload_and_ingest_resumes(files: List[UploadFile] = File(...)):
         "ingested_resumes": ingested_resumes,
         "errors": errors
     }
+
+
+@app.get("/api/logs/searches", dependencies=[Depends(verify_admin_log_access)])
+async def get_search_audit_logs(limit: int = 50, offset: int = 0, only_irrelevant: bool = False):
+    """Returns paginated search audit logs for tracking JDs, parsed filters, and matched results."""
+    return audit_logger.list_searches(limit=max(1, min(limit, 200)), offset=max(0, offset), only_irrelevant=only_irrelevant)
+
+
+@app.get("/api/logs/searches/{search_id}", dependencies=[Depends(verify_admin_log_access)])
+async def get_search_audit_detail(search_id: str):
+    """Returns full stored JD text, filters, archived file path, and matched candidate snapshots for a search_id."""
+    record = audit_logger.get_search(search_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="Search log not found")
+    return record
+
+
+@app.get("/api/logs/uploads", dependencies=[Depends(verify_admin_log_access)])
+async def get_upload_audit_logs(limit: int = 50, offset: int = 0, only_errors: bool = False):
+    """Returns paginated resume upload & parsing audit logs."""
+    return audit_logger.list_uploads(limit=max(1, min(limit, 200)), offset=max(0, offset), only_errors=only_errors)
 
 
 if __name__ == "__main__":
