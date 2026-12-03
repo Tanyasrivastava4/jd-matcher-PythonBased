@@ -1,0 +1,193 @@
+{
+  "id": 0,
+  "file_name": "RajendraSinghBedi (1)-1.pdf",
+  "file_md5": "dca5103b9674d5693a81eef3866a0f8b",
+  "email": "bediraj1@yahoo.com",
+  "email_confidence": 0.99,
+  "mobile_number": "9289655466",
+  "mobile_number_confidence": 0.95,
+  "name": "Rajendra Singh Bedi",
+  "name_confidence": 0.9,
+  "gender": "male",
+  "gender_confidence": 0.88,
+  "age": 44,
+  "age_confidence": 0.6,
+  "linkedin": "linkedin.com/in/rajendra-singh-bedi-7808715b",
+  "linkedin_confidence": 0.99,
+  "EDUCATION": [
+    "1. LLM — Unknown (None) [conf 0.65, review=False]",
+    "2. Diploma — Business Administration Kurukshetra University, Kurukshetra (None) [conf 0.8, review=False]",
+    "3. MBA — Unknown (2013) [conf 0.8, review=False]",
+    "4. Diploma — Unknown (2009) [conf 0.8, review=False]",
+    "5. CS — Corporate, Banking The Indian Law Institute New Delhi Finance (1997) [conf 0.95, review=False]",
+    "6. Diploma — The Institute of Company Secretaries of India (2003) [conf 0.95, review=False]",
+    "7. LLB — Law Business Agra College AIMA (2001) [conf 0.95, review=False]",
+    "8. CS — Managing Board Committee (2025) [conf 0.95, review=False]",
+    "9. Master — Unknown (10/2021 - 12/2024) [conf 0.8, review=False]",
+    "10. CS — Managed Board Committee (07/2013 - 04/2017) [conf 0.95, review=False]",
+    "11. Master — Unknown (None) [conf 0.65, review=False]"
+  ],
+  "EDUCATION_confidence": 0.84,
+  "degree": [
+    "LLM",
+    "Diploma",
+    "MBA",
+    "CS",
+    "LLB",
+    "Master"
+  ],
+  "company_details": [
+    "EXPERIENCE (9 jobs, 0 early_career entries)",
+    "Total experience: 23.8 years (285 months, 2 overlaps merged)",
+    "1. Company Secretary and Legal Head | Reporting to: Managing Director / CFO @ Legal and Company Secretary | Reporting to: Managing Director (01/2025 - Present) [conf 0.98, review=False]",
+    "2. Unknown role @ RJB & Associates (10/2021 - 12/2024) [conf 0.85, review=True]",
+    "3. Head Legal | Reporting to: Executive Director @ Micromax Informatics Ltd (11/2017 - 09/2021) [conf 0.98, review=False]",
+    "4. Deputy General Manager Legal and Company Secretary | Reporting to: MD / CFO @ Lava International Ltd (07/2013 - 04/2017) [conf 0.98, review=False]",
+    "5. Articleship @ Arora Jitender & Co.as Trainee and then as Assistant Company Secretary (10/2002 - 07/2004) (07/2006 - 07/2007) [conf 0.85, review=True]",
+    "6. Company Secretary | Reporting to: Managing Director @ Unknown company (08/2004 - 06/2006) [conf 0.85, review=True]",
+    "7. Articleship - Arora Jitender & Co.as Trainee and then as Assistant Company Secretary @ PAST EMPLOYMENT HISTORY (10/2002 - 07/2004) [conf 0.98, review=False]",
+    "8. Company Secretary @ Corporate (01/2009 - 07/2013) [conf 0.85, review=True]",
+    "9. GM @ Legal and Company Secretary | Reporting to: Managing Director (07/2007 - 12/2008) [conf 0.85, review=True]"
+  ],
+  "company_details_confidence": 0.91,
+  "work_experience": [
+    {
+      "role": "Company Secretary and Legal Head | Reporting to: Managing Director / CFO",
+      "company": "Legal and Company Secretary | Reporting to: Managing Director",
+      "start": "01/2025",
+      "end": "Present",
+      "responsibilities": [
+        "Corporate Governance & Secretarial Compliance: Managing Board, Committee, and Shareholder meetings, coordinating with Independent Directors, maintaining statutory records, filing e-forms, and ensuring compliance with ESOP, CSR, preferential allotment, merger & acquisition and due diligence requirements.",
+        "RBI, FEMA & Cross-Border Regulatory Compliance: Handling Overseas Direct Investment (ODI) and Foreign Direct Investment (FDI) compliances in line with RBI and FEMA regulations to support international business operations.",
+        "Intellectual Property Rights (IPR) Management: Overseeing domestic and international trademark, design, and copyright registrations, conducting anti-counterfeiting raids, handling oppositions, issuing cease-and-desist notices, and representing the company before statutory authorities.",
+        "Contract Management & Commercial Documentation: Drafting, vetting, negotiating, and managing contracts for retail, e- commerce, manufacturing, sourcing, distribution, franchise, and international business operations.",
+        "Litigation, Dispute Resolution & Legal Strategy: Handling pre-litigation and litigation matters relating to IPR, consumer cases, recovery, arbitration, NI Act, employment, property, civil, criminal, and labour law disputes while developing legal strategies.",
+        "Regulatory Compliance & Advisory Services: Provided regulatory guidance on legal metrology, shop and establishment registration, FSSAI compliance, e-waste management, society registration, company incorporation, provident fund, labour laws, and employment-related compliances.",
+        "Corporate Governance, Secretarial & RBI Compliance: Managed Board, Committee, and Shareholder meetings, maintained statutory records, filed regulatory returns, handled alterations of MOA/AOA, share allotments and transfers, conducted secretarial audits and due diligence, and ensured RBI compliances including APR, FCGPR, and FLA reporting.",
+        "Contracting, IPR & Commercial Documentation Management: Drafted, reviewed, and negotiated distributorship, vendor, licensing, brand, employment, NDA, lease, assignment, and banking agreements, while managing trademark and copyright registrations, opposition proceedings, and IPR licensing arrangements.",
+        "Litigation Management, Regulatory Advisory & Stakeholder Liaison: Handled civil, criminal, NI Act, recovery, labour, and arbitration matters, managed regulatory compliances under Legal Metrology and State Excise Laws, and coordinated with government authorities, regulators, and external legal advisors for effective legal representation."
+      ]
+    },
+    {
+      "role": null,
+      "company": "RJB & Associates",
+      "start": "10/2021",
+      "end": "12/2024",
+      "responsibilities": [
+        "Intellectual Property Rights Management: Managed trademark, design, and copyright registrations, conducted enforcement actions including raids and seizures, handled opposition proceedings, and represented clients before statutory authorities.",
+        "Contract Drafting & Commercial Documentation: Drafted, vetted, and negotiated commercial, lease, service, HR, assignment, technology and banking-related agreements etc. and reviewing employment and industrial relations documentation.",
+        "Litigation Strategy & Dispute Resolution: Advised on and implemented litigation strategies for IPR, consumer, recovery, arbitration, labour, MSME, property, NI Act, and criminal matters, while liaising with courts and administrative authorities.",
+        "Regulatory Compliance & Advisory Services: Provided regulatory guidance on legal metrology, shop and establishment, FSSAI, e- waste management, society registration, company incorporation, PF, labour laws, and employment-related compliances."
+      ]
+    },
+    {
+      "role": "Head Legal | Reporting to: Executive Director",
+      "company": "Micromax Informatics Ltd",
+      "start": "11/2017",
+      "end": "09/2021",
+      "responsibilities": [
+        "· Intellectual Property Rights (IPR) Protection & Enforcement: Administered trademark, design, and copyright registrations, conducted anti-counterfeiting raids and seizures, managed opposition proceedings, issued cease-and-desist notices, and represented the company before statutory and appellate authorities.",
+        "Contract Management & Commercial Documentation: Drafted, reviewed, negotiated, and managed contracts for retail, e- commerce, manufacturing, distribution, and international business operations to safeguard commercial interests.",
+        "Litigation Management & Legal Strategy: Handled pre-litigation and litigation matters relating to IPR, consumer disputes, recovery, arbitration, employment, property, civil, criminal, and labour law cases while formulating effective legal strategies.",
+        "Regulatory Compliance & Risk Advisory: Provided risk evaluation and regulatory guidance on legal metrology, electronic waste management, labour laws, POSH compliance, employment matters, and recovery processes to ensure statutory adherence."
+      ]
+    },
+    {
+      "role": "Deputy General Manager Legal and Company Secretary | Reporting to: MD / CFO",
+      "company": "Lava International Ltd",
+      "start": "07/2013",
+      "end": "04/2017",
+      "responsibilities": [
+        "Corporate Governance, Secretarial & RBI Compliance: Managed Board, Committee, and Shareholder meetings, maintained statutory records, filed regulatory returns, ensured compliance with ESOP, CSR, preferential allotment, due diligence, compounding processes, and handled ODI and FDI compliances under RBI and FEMA.",
+        "Contracting, IPR Portfolio & Risk Management: Drafted, reviewed, and negotiated channel partner, distributor, service partner, and technology licensing agreements, managed domestic and international trademark registrations and infringement actions, handled patent litigation, and strengthened internal control and risk management frameworks.",
+        "Litigation Management & Regulatory Advisory: Handled civil, criminal, consumer, NI Act, recovery, labour, technology, IPR infringement and arbitration matters before various courts and tribunals.",
+        "Provided advisory on legal metrology, e-waste management, labour laws, POSH, and employment-related compliances in coordination with authorities and external counsel.",
+        "Corporate Governance, RBI & Regulatory Compliance: Managed legal and secretarial operations, ensured compliance with RBI prudential norms, ALM guidelines, FEMA regulations, and statutory requirements under Legal Metrology, Shops and Establishment, and Indian Stamp Act, while coordinating with RBI and regulatory authorities.",
+        "Contracting, Litigation & Stakeholder Coordination: Drafted, reviewed, and negotiated dealer and commercial agreements, streamlined dealer appointment processes, handled consumer, employment, and NI Act litigation matters, conducted legal due diligence, and liaised with government authorities and external legal advisors."
+      ]
+    },
+    {
+      "role": "Articleship",
+      "company": "Arora Jitender & Co.as Trainee and then as Assistant Company Secretary (10/2002 - 07/2004)",
+      "start": "07/2006",
+      "end": "07/2007",
+      "responsibilities": [
+        "Corporate Compliance, Property Due Diligence & Documentation: Managed legal and secretarial operations including ROC compliances, conducted property title due diligence in coordination with external counsel, drafted and negotiated builder-buyer agreements and commercial contracts, and ensured registration and stamp duty compliance.",
+        "Litigation Management & Regulatory Liaison: Handled consumer, NI Act, and arbitration matters, ensured compliance under the Indian Stamp Act and Registration Act, and coordinated with government authorities, registrars, and legal advisors for regulatory and legal matters."
+      ]
+    },
+    {
+      "role": "Company Secretary | Reporting to: Managing Director",
+      "company": null,
+      "start": "08/2004",
+      "end": "06/2006",
+      "responsibilities": [
+        "Corporate Governance, Listing Compliance & Legal Support: Managed secretarial operations for a listed company, ensured compliance with BSE/DSE listing requirements, handled investor grievances, drafted and negotiated contracts and business-related agreements, conducted property due diligence, supported registrations, and provided comprehensive legal support to management."
+      ]
+    },
+    {
+      "role": "Articleship - Arora Jitender & Co.as Trainee and then as Assistant Company Secretary",
+      "company": "PAST EMPLOYMENT HISTORY",
+      "start": "10/2002",
+      "end": "07/2004",
+      "responsibilities": [
+        "Meticulous & Compliance-Focused Strategically Astute & Risk-Savvy Collaborative & Transformational",
+        "Links: https://www.linkedin.com/in/rajendra-singh-bedi-7808715b/ ────────────────────────────────────────────────────────────"
+      ]
+    },
+    {
+      "role": "Company Secretary",
+      "company": "Corporate",
+      "start": "01/2009",
+      "end": "07/2013",
+      "responsibilities": [
+        "Corporate Governance, Secretarial & RBI Compliance: Managed Board, Committee, and Shareholder meetings, maintained statutory records, filed regulatory returns, handled alterations of MOA/AOA, share allotments and transfers, conducted secretarial audits and due diligence, and ensured RBI compliances including APR, FCGPR, and FLA reporting.",
+        "Contracting, IPR & Commercial Documentation Management: Drafted, reviewed, and negotiated distributorship, vendor, licensing, brand, employment, NDA, lease, assignment, and banking agreements, while managing trademark and copyright registrations, opposition proceedings, and IPR licensing arrangements.",
+        "Litigation Management, Regulatory Advisory & Stakeholder Liaison: Handled civil, criminal, NI Act, recovery, labour, and arbitration matters, managed regulatory compliances under Legal Metrology and State Excise Laws, and coordinated with government authorities, regulators, and external legal advisors for effective legal representation."
+      ]
+    },
+    {
+      "role": "GM",
+      "company": "Legal and Company Secretary | Reporting to: Managing Director",
+      "start": "07/2007",
+      "end": "12/2008",
+      "responsibilities": [
+        "Corporate Governance, RBI & Regulatory Compliance: Managed legal and secretarial operations, ensured compliance with RBI prudential norms, ALM guidelines, FEMA regulations, and statutory requirements under Legal Metrology, Shops and Establishment, and Indian Stamp Act, while coordinating with RBI and regulatory authorities.",
+        "Contracting, Litigation & Stakeholder Coordination: Drafted, reviewed, and negotiated dealer and commercial agreements, streamlined dealer appointment processes, handled consumer, employment, and NI Act litigation matters, conducted legal due diligence, and liaised with government authorities and external legal advisors."
+      ]
+    }
+  ],
+  "work_experience_confidence": 0.91,
+  "designation": [
+    "Company Secretary and Legal Head | Reporting to: Managing Director / CFO",
+    "Head Legal | Reporting to: Executive Director",
+    "Deputy General Manager Legal and Company Secretary | Reporting to: MD / CFO",
+    "Articleship",
+    "Company Secretary | Reporting to: Managing Director",
+    "Articleship - Arora Jitender & Co.as Trainee and then as Assistant Company Secretary",
+    "Company Secretary"
+  ],
+  "skills": [
+    "Conflict Resolution",
+    "Contract Management",
+    "Corporate Law",
+    "Intellectual Property",
+    "Internal Controls Testing",
+    "Labour Law",
+    "Leadership",
+    "Legal & Technical Due Diligence",
+    "Operations Management",
+    "Procurement",
+    "RBI",
+    "Regulatory Compliance",
+    "Reporting",
+    "Risk Management",
+    "Stakeholder Management",
+    "Telecom",
+    "Title Search"
+  ],
+  "skills_confidence": 0.92,
+  "total_experience": 23.8,
+  "total_experience_confidence": 0.91,
+  "parsing_time_seconds": 3.72
+}

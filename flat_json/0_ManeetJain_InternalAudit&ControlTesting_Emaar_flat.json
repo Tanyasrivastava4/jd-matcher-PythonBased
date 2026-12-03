@@ -1,0 +1,127 @@
+{
+  "id": 0,
+  "file_name": "ManeetJain_InternalAudit&ControlTesting_Emaar.pdf",
+  "file_md5": "587d93318ea74a6466a439b21cfc1143",
+  "email": "jmaneet.25@gmail.com",
+  "email_confidence": 0.99,
+  "mobile_number": "+917838356840 / 400 (5275",
+  "mobile_number_confidence": 0.95,
+  "name": "Maneet Jain",
+  "name_confidence": 0.9,
+  "dob": "1998-01-01",
+  "dob_confidence": 0.75,
+  "age": 28,
+  "age_confidence": 0.75,
+  "EDUCATION": [
+    "1. CA Final — ICAI (None) [conf 0.8, review=False]",
+    "2. CA Intermediate — ICAI (None) [conf 0.8, review=False]",
+    "3. CA Foundation — ICAI (None) [conf 0.8, review=False]",
+    "4. B.Com — P SOL, Delhi University (None) [conf 0.8, review=False]",
+    "5. 12th — Commerce Himalaya Public School (2016) [conf 0.95, review=False]",
+    "6. 10th — with Mathematics CBSE affiliated) Himalaya Public School (2014) [conf 0.95, review=False]"
+  ],
+  "EDUCATION_confidence": 0.85,
+  "degree": [
+    "CA Final",
+    "CA Intermediate",
+    "CA Foundation",
+    "B.Com",
+    "12th",
+    "10th"
+  ],
+  "company_details": [
+    "EXPERIENCE (5 jobs, 0 early_career entries)",
+    "Total experience: 8.0 years (96 months, 1 overlaps merged)",
+    "1. Risk Advisory Consultant @ KPMG India (Jan’24 - Present) [conf 0.98, review=False]",
+    "2. Consultant-2 @ Protiviti India Member Firm (June’22 - Dec’22) [conf 0.98, review=False]",
+    "3. Consultant-3 @ Protiviti India Member Firm (Jan’23 - Jan’24) [conf 0.98, review=False]",
+    "4. CA Articleship @ AKGVG & Associates, New Delhi (Audit & assurance team) (Feb’18 - Feb’21) [conf 0.7, review=True]",
+    "5. Audit Executive @ AKGVG & Associates, New Delhi (Audit & assurance team) (Dec’21 - March’22) [conf 0.98, review=False]"
+  ],
+  "company_details_confidence": 0.92,
+  "work_experience": [
+    {
+      "role": "Risk Advisory Consultant",
+      "company": "KPMG India",
+      "start": "Jan’24",
+      "end": "Present",
+      "responsibilities": [
+        "Trident Limited (Textiles and paper manufacturing): Independently led RCM designing (along with process gaps identification and reporting) and Internal Financial Control testing and documentation (both TOD and TOE) for Production Quality and Repair Maintenance. Assisted in Procurement and Inventory RCM designing and process gaps identification.",
+        "DCM Shriram Limited: Key member of internal audit engagement team for expansion projects audit, Production & Maintenance Audit and Gate Controls Review of Shriram Alkali and Chemicals (Chemical Business). Part of engagement team of Shriram Farm Solutions (Seeds Business) in Finance and Accounts internal audit.",
+        "Mrs. Bectors Food Specialities Limited (FMCG): Key member of internal audit engagement team for Supply Chain Management and Marketing expenses review for Bakery Business (brand name- English Oven) and Biscuits Business (brand name- Cremica).",
+        "Cube Highways Trust (InvIT)-SEBI audit: Performed investment manager (IM) and Borrowing checks as laid down by SEBI as per the legal framework under InvIT Regulations, 2015 and SEBI LODR."
+      ]
+    },
+    {
+      "role": "Consultant-2",
+      "company": "Protiviti India Member Firm",
+      "start": "June’22",
+      "end": "Dec’22",
+      "responsibilities": []
+    },
+    {
+      "role": "Consultant-3",
+      "company": "Protiviti India Member Firm",
+      "start": "Jan’23",
+      "end": "Jan’24",
+      "responsibilities": [
+        "Baker Hughes (Oil & gas industry headquartered in U.S.): RCM (risk control matrix) refresh for IFC testing for FY 21-22 and subsequent IFC testing covering areas: Buy to Pay (B2P), Order to cash (O2C), treasury & banking, Record to Report (R2R), Taxation (direct & indirect incl. customs) and HR & payroll.",
+        "ADM (Archer Daniels Midland, an American food processing company): SOX testing (interim and update testing for FY 2022) covering areas: FSCP (Financial statements close process), PPE (Plant property & equipment), FVM (Fair value measurement), Inventory, Revenue, Taxation, Treasury and Affiliates consolidation.",
+        "ATC (Advanced Technology Company, a leading medical/healthcare & environment solution provider in Kuwait): Designing of Policies & Procedures manuals along with process flowcharts based on current “as is” process furthered by assessment & reporting of gap between “as is” & “to be” processes with recommendation of overall business improvement plan. Departments covered during the project – Sales functions, Procurement, Logistics & Supply Chain Management, Tender & Contracting, Finance (Accounts Receivable/ Payable, Payroll, Financial Reporting)."
+      ]
+    },
+    {
+      "role": "CA Articleship",
+      "company": "AKGVG & Associates, New Delhi (Audit & assurance team)",
+      "start": "Feb’18",
+      "end": "Feb’21",
+      "responsibilities": []
+    },
+    {
+      "role": "Audit Executive",
+      "company": "AKGVG & Associates, New Delhi (Audit & assurance team)",
+      "start": "Dec’21",
+      "end": "March’22",
+      "responsibilities": [
+        "NIFPL (Namaste India Milk and dairy products Retail (CRM, SCM, cash and stock Foods Pvt. Ltd.) processing management), Procure to pay, Order to cash, Payroll, FAR, Cash & Bank LGPL (Leyan Global Footwear and apparels Process audit of inward and dispatch from Pvt. Ltd., owner of warehouse to retail showrooms, inventory brand Red Chief & management at Maintenance store (incl.",
+        "Sunbeam Automotive parts IT access control testing on SAP, Lightweighting manufacturing scrapyard & utility, Inventory verification Solutions Pvt. Ltd. Osram Lighting Pvt. Manufacturing and trading Purchases (incl. freight optimization), Ltd. (Indian leg of of lighting systems database management, inventory Osram Licht AG) provisioning, sales & receivables (incl. cash discount review), FAR, Statutory compliances review Oravel Stays Pvt. Ltd. Hospitality chain Revenue & compliance assurance between (OYO rooms) the aggregator (OYO) & property owners. RSPL Limited Detergent Manufacturing Physical verification of fixed assets across concern various manufacturing plants"
+      ]
+    }
+  ],
+  "work_experience_confidence": 0.92,
+  "designation": [
+    "Risk Advisory Consultant",
+    "Consultant-2",
+    "Consultant-3",
+    "CA Articleship",
+    "Audit Executive",
+    "Consultant"
+  ],
+  "skills": [
+    "Accounting",
+    "Accounts Receivable",
+    "Client Relationship Management",
+    "Financial Reporting",
+    "GRC",
+    "HR & Payroll",
+    "Healthcare",
+    "IFC Design & Testing",
+    "Internal Audit",
+    "Logistics",
+    "Microsoft Excel",
+    "Process Audit",
+    "Procurement",
+    "Reporting",
+    "SAP",
+    "SOX 404",
+    "Supply Chain",
+    "Supply Chain Management",
+    "Taxation"
+  ],
+  "skills_confidence": 0.92,
+  "languages": "English, Hindi",
+  "languages_confidence": null,
+  "total_experience": 8.0,
+  "total_experience_confidence": 0.92,
+  "parsing_time_seconds": 1.23
+}

@@ -1,0 +1,131 @@
+{
+  "id": 0,
+  "file_name": "Sumit_kanchan_Intileo_Technology-1.pdf",
+  "file_md5": "c17c1adcd72a395033bb0c18869c6c65",
+  "email": "sumitkanchan2010@gmail.com",
+  "email_confidence": 0.99,
+  "mobile_number": "+919654186332",
+  "mobile_number_confidence": 0.95,
+  "name": "Sumit Kanchan",
+  "name_confidence": 0.9,
+  "gender": "male",
+  "gender_confidence": 0.88,
+  "age": 34,
+  "age_confidence": 0.6,
+  "summary": "Dedicated and results-driven Regional Manager Sales with over 12 years of experience in exceeding sales\ntargets, developing high-performing teams, and driving revenue growth. Proven track record of building\nstrong client relationships and implementing successful sales strategies. Seeking a challenging leadership\nrole in a dynamic organization to further utilize my skills and expertise.",
+  "summary_confidence": null,
+  "EDUCATION": [
+    "1. Electrical Engineering — IIM Raipur (2013) [conf 0.95, review=False]"
+  ],
+  "EDUCATION_confidence": 0.95,
+  "degree": [
+    "Electrical Engineering"
+  ],
+  "company_details": [
+    "EXPERIENCE (4 jobs, 0 early_career entries)",
+    "Total experience: 13.9 years (167 months, 3 overlaps merged)",
+    "1. Assistant Regional Manager @ East India (Sept 2016 - present) [conf 0.98, review=False]",
+    "2. Technical Application Engineer @ Hilti India Pvt. Ltd (Feb 2016 - Sep 2016) [conf 0.98, review=False]",
+    "3. Graduate Engineer Trainee - Assembly Line @ Philips India Pvt Ltd (Feb 2013 - Jan 2016) [conf 0.98, review=False]",
+    "4. Graduate Engineer Trainee - Assembly Line @ Star performer consecutive year from (2016 - 2019) [conf 0.85, review=True]"
+  ],
+  "company_details_confidence": 0.95,
+  "work_experience": [
+    {
+      "role": "Assistant Regional Manager",
+      "company": "East India",
+      "start": "Sept 2016",
+      "end": "present",
+      "responsibilities": [
+        "Spearheaded Retail Channel operations for HAFELE Franchisee stores, multi-branded outlets, Distribution network 18% growth in net sales over 2023 in 2024.",
+        "Led a team of Sales Managers to drive comprehensive business development, market intelligence, channel expansion, revenue pipeline growth, and influencer engagement initiatives across the region.",
+        "Areas responsible – West Bengal, Odisha, Chhattisgarh, Bihar, Jharkhand, Sikkim and Northeast. 85 direct dealers, 12 distributors and over 500 sub dealer account.",
+        "Held accountability for capability building and brand awareness initiatives at both channel and influencer levels (architect, builders’ contractors and Interior designers) ensuring heightened brand recall, visibility, and market presence",
+        "Core member of CRM implementation, talent in focus and leadership for TFD India. Senior Manager Sales – Delhi NCR Haryana UP(W)",
+        "Spearheaded Retail Channel and Modern Trade operations for HAFELE Franchisee stores, multi-branded outlets, and Hippo Stores in Delhi NCR, Haryana, and UP, achieving a remarkable 22% growth in net sales over 2022 in 2023. Handling team of ten.",
+        "Led a team of Sales Managers to drive comprehensive business development, market intelligence, channel expansion, revenue pipeline growth, and influencer engagement initiatives across the region.",
+        "Formulated and executed competitive strategies to enhance category performance at both channel partner and influencer levels, emphasizing market pricing optimization and solution- oriented approaches to maximize market share and profitability.",
+        "Implemented end-to-end management strategies encompassing PGL (Product, Gross Margin, and Loss Prevention), sales forecasting, inventory planning, showroom branding, sales funnel management, category management, and cash flow management within the designated geography, while continually analyzing and improving the consumer purchasing experience and minimizing product return rates.",
+        "Headed the Retail Channel business for the entire hyper-competitive Mumbai metropolitan",
+        "Growth of territory for CAGR – 15%.",
+        "Skills · Multi-Channel Marketing · Sales G Marketing · Market Planning · Customer Satisfaction · New Business Development · Client Relations Customer Relationship Management (CRM) · Channel Strategy · Strategic Planning · Team Building · Product Launch · Sales Management Network Expansion · Leadership · Key Account Management Sales Processes · Distribution Channel Management Business Planning ·Interpersonal Executive Sr. Ex. Tm. – Asst. Area manager multiple roles",
+        "Responsible to manage channel partners which includes Trade and Franchisee",
+        "Maintaining good relationship with Influencers and carpenter to drive growth across territory , Enabling brand presence and specify products through Architects."
+      ]
+    },
+    {
+      "role": "Technical Application Engineer",
+      "company": "Hilti India Pvt. Ltd",
+      "start": "Feb 2016",
+      "end": "Sep 2016",
+      "responsibilities": [
+        "Responsible for both direct sales and sales through existing and new business partners, focusing on increasing sales volume. Key emphasis on managing key accounts and influencer relationships to drive business growth.",
+        "Spearheaded business development efforts for technologically advanced product lines such as laser measuring systems, chemical/mechanical anchorage systems, and passive Firestop systems. This includes analyzing client needs, generating specifications in tenders, conducting seminars, and handling techno-commercial negotiations.",
+        "Evaluated current marketing initiatives, identified gaps, and recommended strategies to improve brand recall and market penetration, ensuring alignment with the company's value proposition and customer requirements."
+      ]
+    },
+    {
+      "role": "Graduate Engineer Trainee - Assembly Line",
+      "company": "Philips India Pvt Ltd",
+      "start": "Feb 2013",
+      "end": "Jan 2016",
+      "responsibilities": []
+    },
+    {
+      "role": "Graduate Engineer Trainee - Assembly Line",
+      "company": "Star performer consecutive year from",
+      "start": "2016",
+      "end": "2019",
+      "responsibilities": [
+        "Brand ambassador from Hafele to Netherlands from 2018 and 2019.",
+        "CRM Salesforce change advocate for Hafele 2024.",
+        "B. Tech Gold Medalist from UPTU ──────────────────────────────────────────────────────────── LABEL: skills   CONFIDENCE: 0.95   START LINE: 83 ────────────────────────────────────────────────────────────",
+        "Advance Excel from Macquire University Australia",
+        "Strategic planning (Professional)",
+        "Team leadership (Professional)",
+        "Data analysis (Professional)",
+        "Customer relationship management (Professional) ──────────────────────────────────────────────────────────── LABEL: strengths   CONFIDENCE: 0.95   START LINE: 89 ──────────────────────────────────────────────────────────── Leadership | Strategic planning | Relationship building | Sales forecasting | Team management |",
+        "Links: ──────────────────────────────────────────────────────────── [Found 7 sections total: ['header', 'summary', 'experience', 'education', 'achievements', 'skills', 'strengths']]"
+      ]
+    }
+  ],
+  "work_experience_confidence": 0.95,
+  "designation": [
+    "Assistant Regional Manager",
+    "Technical Application Engineer",
+    "Graduate Engineer Trainee - Assembly Line"
+  ],
+  "skills": [
+    "Business Development",
+    "Business Planning",
+    "CSAT",
+    "Cash Flow Management",
+    "Category Management",
+    "Channel Sales",
+    "Client Relationship Management",
+    "Data Analysis",
+    "Key Account Management",
+    "Leadership",
+    "Loss Prevention",
+    "Market Expansion",
+    "Market Research",
+    "Microsoft Excel",
+    "Procurement",
+    "Revenue Generation",
+    "Strategic Planning",
+    "Team Development",
+    "Team Leadership",
+    "Time Series Forecasting"
+  ],
+  "skills_confidence": 0.92,
+  "total_experience": 13.9,
+  "total_experience_confidence": 0.95,
+  "Achievements": [
+    "Star performer consecutive year from 2016 to 2019.",
+    "Brand ambassador from Hafele to Netherlands from 2018 and 2019.",
+    "CRM Salesforce change advocate for Hafele 2024.",
+    "B. Tech Gold Medalist from UPTU"
+  ],
+  "Achievements_confidence": 0.85,
+  "parsing_time_seconds": 2.31
+}

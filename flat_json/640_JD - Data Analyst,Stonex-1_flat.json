@@ -1,0 +1,89 @@
+{
+  "id": 640,
+  "file_name": "JD - Data Analyst,Stonex-1.pdf",
+  "file_md5": "5887a904772439fe16ff60dfa6e3ddb8",
+  "name": "Analyststonex",
+  "name_confidence": 0.9,
+  "dob": "1981-01-01",
+  "dob_confidence": 0.7,
+  "age": 45,
+  "age_confidence": 0.7,
+  "EDUCATION": [
+    "1. B.E. — Unknown (2003) [conf 0.8, review=False]"
+  ],
+  "EDUCATION_confidence": 0.8,
+  "degree": [
+    "B.E."
+  ],
+  "company_details": [
+    "EXPERIENCE (2 jobs, 0 early_career entries)",
+    "Total experience: 2.2 years (26 months)",
+    "1. THE WORLD’S GREATEST BRANDS  – INDIA @ THE WORLD’S GREATEST BRANDS  – INDIA (2015 - 2016) [conf 0.98, review=False]",
+    "2. Plan/ Target: Stonex India is eyeing to aggressively grow its revenue and achieve first milestone of 1500 @ CREATE YOUR IMPRINT ON TIME (2027 - 2028) [conf 0.98, review=False]"
+  ],
+  "company_details_confidence": 0.98,
+  "work_experience": [
+    {
+      "role": "THE WORLD’S GREATEST BRANDS  – INDIA",
+      "company": "THE WORLD’S GREATEST BRANDS  – INDIA",
+      "start": "2015",
+      "end": "2016",
+      "responsibilities": [
+        "The “FASTEST GROWING COMPANY” in MSME sector by CNBC-TV18 & Union Bank of India Our Directors Mr.",
+        "Gaurav Agarwal is recognized as Top 50 Emerging Leaders in Asia & Africa Region & Mr.",
+        "Saurav Agarwal is given “Youth Business Leader” in North India by Times of India The “Extraordinaire Award” to Stonex India being a Visionary and a Game changer in Stone Industry Saurav Agrawal Included in the elite “Time 40 Under 40” Club “In line with its purpose to elevate the value of stone, StoneX entered into a three-year partnership with Wallpaper magazine at this year’s Milan Design Week—uniting to celebrate and promote art and design on a global stage.”"
+      ]
+    },
+    {
+      "role": "Plan/ Target: Stonex India is eyeing to aggressively grow its revenue and achieve first milestone of 1500",
+      "company": "CREATE YOUR IMPRINT ON TIME",
+      "start": "2027",
+      "end": "2028",
+      "responsibilities": [
+        "Analyzing sales data to evaluate the performance of the sales team, individual sales representatives, and products. as well as preparing regular sales reports, dashboards, and visualizations to communicate key performance indicators (KPIs) and sales metrics to stakeholders. The job also requires ensuring the accuracy and integrity of sales data by validating and cleaning the data regularly. Key Responsibilities:",
+        "Prepare and analyze sales Targets, reports, and dashboards using Excel",
+        "Reporting on business goals, automation of existing reporting",
+        "Reporting on Target achievement for compensation purposes",
+        "Augment data quality assurance processes by putting in place required QA activities to manage sanity, correctness, quality of data to ensure trust among end consumers/stakeholders and accurate pay-outs to reps",
+        "Creating the documentation of all key processes and operating procedures",
+        "Ad hoc reporting requests",
+        "Manage & own end customers, stakeholder, deliverables, and timelines",
+        "Ensuring the correct salesperson is aligned to orders based on the territory in place, account assignment, pipeline reporting & management, SAP C4C basis",
+        "Coordinate with Sales and Business development functions to ensure smooth reporting and operations",
+        "Perform UAT/PAT for analytics system enhancements Desired Skills:",
+        "4-6 years of work relevant experience"
+      ]
+    }
+  ],
+  "work_experience_confidence": 0.98,
+  "designation": [
+    "THE WORLD’S GREATEST BRANDS  – INDIA",
+    "Plan/ Target: Stonex India is eyeing to aggressively grow its revenue and achieve first milestone of 1500",
+    "Data Analyst"
+  ],
+  "skills": [
+    "Active Directory",
+    "Analyze",
+    "Business Development",
+    "Creative Writing",
+    "Creativity",
+    "Data Quality",
+    "KPI",
+    "Microsoft Excel",
+    "Quality Assurance",
+    "Reporting",
+    "SAP",
+    "UAT"
+  ],
+  "skills_confidence": 0.92,
+  "total_experience": 2.2,
+  "total_experience_confidence": 0.98,
+  "parsing_time_seconds": 1.14,
+  "emails": [],
+  "phones": [],
+  "resume_arrived_at": "2026-12-02T07:17:23.159475+00:00",
+  "resume_updated_at": "2026-12-02T07:17:23.159475+00:00",
+  "resume_updated_ts": 1796195843.159,
+  "client_id": "client_4",
+  "creator_id": "creator_2"
+}

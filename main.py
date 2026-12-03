@@ -15,9 +15,12 @@ import json
 import math
 import uuid
 import secrets
+import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional, List, Tuple, Dict, Any, Set
 
+import numpy as np
 from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException, BackgroundTasks, Depends
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -36,7 +39,13 @@ load_dotenv(override=True)
 # Import ATS Resume Parser & Real-Time Qdrant Sync Engine
 sys.path.insert(0, "/home/intileo/Desktop/python-based-parser/ats_parser")
 from run_pipeline import process_resume
-from qdrant_sync import sync_resume_to_qdrant
+from qdrant_sync import (
+    sync_resume_to_qdrant,
+    build_candidate_search_text,
+    ensure_creator_id_index,
+    normalize_client_id,
+    sanitize_client_dir,
+)
 from audit_logger import AuditLogger
 
 def parse_demographic_criteria(text: Optional[str]) -> Dict[str, Any]:
@@ -525,6 +534,147 @@ def verify_admin_log_access(request: Request) -> None:
             detail="Audit logs are restricted to localhost/admin only. Set ADMIN_LOG_KEY in .env for remote admin access."
         )
 
+
+def _extract_param(request: Request, explicit_val: Optional[str], header_name: str, *query_keys: str) -> Optional[str]:
+    for candidate in ([explicit_val] + [request.query_params.get(k) for k in query_keys] + [request.headers.get(header_name)]):
+        clean = normalize_client_id(candidate)
+        if clean:
+            return clean
+    return None
+
+
+def resolve_tenant_creator_id(
+    request: Request,
+    raw_creator_id: Optional[str] = None,
+) -> str:
+    """
+    Resolves and enforces strict Admin creatorId / creator_id tenant isolation.
+    - Reads raw_creator_id, ?creatorId=, ?creator_id=, or X-Creator-Id header.
+    - Raises 400 when missing or wildcarded so cross-admin leakage is impossible.
+    """
+    clean = _extract_param(request, raw_creator_id, "x-creator-id", "creatorId", "creator_id")
+    if not clean or clean.lower() in ("__all__", "all"):
+        raise HTTPException(
+            status_code=400,
+            detail="creatorId (Admin ID) is required for strict tenant isolation."
+        )
+    return clean
+
+
+def resolve_required_upload_tenants(
+    request: Request,
+    raw_creator_id: Optional[str] = None,
+    raw_client_id: Optional[str] = None,
+) -> Tuple[str, Optional[str]]:
+    """Enforces creatorId (Admin) on uploads and extracts optional clientId (Recruiter)."""
+    eff_creator = resolve_tenant_creator_id(request, raw_creator_id)
+    clean_client = _extract_param(request, raw_client_id, "x-client-id", "clientId", "client_id")
+    if clean_client and clean_client.lower() in ("__all__", "all"):
+        clean_client = None
+    return eff_creator, clean_client
+
+
+def _clean_optional_id(val: Any) -> Optional[str]:
+    if val is None:
+        return None
+    s = str(val).strip()
+    return s if s else None
+
+
+def resolve_optional_resume_id(
+    request: Request,
+    *explicit_vals: Optional[str],
+) -> Optional[str]:
+    """Extracts optional CRM resumeid (accepts resumeid, resumeId, resume_id, or X-Resume-Id)."""
+    for v in explicit_vals:
+        cleaned = _clean_optional_id(v)
+        if cleaned is not None:
+            return cleaned
+    for qk in ("resumeid", "resumeId", "resume_id"):
+        cleaned = _clean_optional_id(request.query_params.get(qk))
+        if cleaned is not None:
+            return cleaned
+    return _clean_optional_id(request.headers.get("x-resume-id"))
+
+
+def _parse_resume_id_sequence(raw_items: List[str]) -> List[Optional[str]]:
+    parsed: List[Optional[str]] = []
+    for raw in raw_items:
+        s = (raw or "").strip()
+        if not s:
+            continue
+        if s.startswith("["):
+            try:
+                arr = json.loads(s)
+                if isinstance(arr, list):
+                    for x in arr:
+                        parsed.append(_clean_optional_id(x))
+                    continue
+            except Exception:
+                pass
+        if "," in s:
+            for part in s.split(","):
+                parsed.append(_clean_optional_id(part))
+        else:
+            parsed.append(_clean_optional_id(s))
+    return parsed
+
+
+def _extract_batch_resume_ids(
+    request: Request,
+    form_data: Any,
+    count: int,
+    scalar_fallback: Optional[str] = None,
+    explicit_list_fallback: Optional[str] = None,
+) -> List[Optional[str]]:
+    """Extracts per-file CRM resumeids for multi-file upload / direct-match endpoints."""
+    raw_list: List[str] = []
+    for key in ("resumeids", "resumeIds", "resume_ids", "resumeid", "resumeId", "resume_id"):
+        vals = form_data.getlist(key) if (form_data is not None and hasattr(form_data, "getlist")) else []
+        if vals:
+            raw_list = [str(v) for v in vals if v is not None]
+            break
+    if not raw_list and explicit_list_fallback:
+        raw_list = [explicit_list_fallback]
+    if not raw_list:
+        for key in ("resumeids", "resumeIds", "resume_ids"):
+            qv = request.query_params.get(key)
+            if qv:
+                raw_list = [qv]
+                break
+
+    seq = _parse_resume_id_sequence(raw_list) if raw_list else []
+    if len(seq) == 1 and count == 1:
+        return [seq[0]]
+    if seq:
+        return [seq[i] if i < len(seq) else None for i in range(count)]
+    if count == 1 and scalar_fallback:
+        return [scalar_fallback]
+    return [None] * count
+
+
+def get_client_points_count(creator_id: Optional[str] = None, client_id: Optional[str] = None) -> int:
+    """Returns Qdrant point count scoped by creator_id (Admin) and optionally client_id (Recruiter)."""
+    if not qdrant_client:
+        return 0
+    try:
+        must = []
+        if creator_id:
+            must.append(models.FieldCondition(key="creator_id", match=models.MatchValue(value=creator_id)))
+        if client_id:
+            must.append(models.FieldCondition(key="client_id", match=models.MatchValue(value=client_id)))
+        if must:
+            res = qdrant_client.count(
+                collection_name=COLLECTION_NAME,
+                count_filter=models.Filter(must=must),
+                exact=True,
+            )
+            return int(res.count or 0)
+        col_info = qdrant_client.get_collection(COLLECTION_NAME)
+        return int(col_info.points_count or 0)
+    except Exception:
+        return 0
+
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", 8000))
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
@@ -585,6 +735,10 @@ def startup_event():
     global qdrant_client, embed_model, ranker
     print("Connecting to Qdrant at", QDRANT_URL)
     qdrant_client = QdrantClient(url=QDRANT_URL)
+    try:
+        ensure_creator_id_index(qdrant_client)
+    except Exception as idx_err:
+        print(f"⚠️ Warning ensuring Qdrant payload indexes: {idx_err}")
 
     print(f"Loading FastEmbed model '{EMBED_MODEL_NAME}' (ONNX Runtime CPU)...")
     t0 = time.perf_counter()
@@ -1678,6 +1832,289 @@ def compute_composite_match_score(
     return final_score, breakdown
 
 
+def build_cross_encoder_passage(payload: dict) -> str:
+    """Builds the structured cross-encoder evaluation passage from a candidate payload."""
+    p = payload or {}
+    desigs = ", ".join((p.get("designation") or [])[:5])
+    all_skills = p.get("skills", []) or []
+    # Exclude generic soft skills from cross-encoder passage to evaluate domain competencies only
+    domain_skills = [s for s in all_skills if s.strip().lower() not in GENERIC_SOFT_SKILLS]
+    skills_str = ", ".join(domain_skills[:25])
+    exp = p.get("total_experience", 0.0)
+    summary = p.get("summary") or ""
+
+    we_list = p.get("work_experience") or []
+    exp_resp = []
+    if we_list:
+        for idx, we in enumerate(we_list[:5]):
+            r = we.get("role") or ""
+            c = we.get("company") or ""
+            resp = we.get("responsibilities") or []
+            if idx == 0:
+                sel = resp[:3]
+            elif idx == 1:
+                sel = resp[:2]
+            else:
+                sel = resp[:1]
+            b_text = " ".join([b.strip() for b in sel])
+            if b_text:
+                exp_resp.append(f"{r} @ {c}: {b_text}")
+            elif r or c:
+                exp_resp.append(f"{r} @ {c}")
+    elif p.get("company_details"):
+        comp_lines = [c for c in p.get("company_details", []) if not c.startswith("EXPERIENCE") and not c.startswith("Total experience")]
+        exp_resp = comp_lines[:5]
+
+    exp_block = " | ".join(exp_resp)
+    proj_list = p.get("projects") or []
+    proj_str = f" Projects: {'; '.join([str(x).strip() for x in proj_list[:3]])}" if proj_list else ""
+    deg_str = ", ".join((p.get("degree") or [])[:4])
+    return f"Role: {desigs}. Degrees: {deg_str}. Experience: {exp} years. Work: {exp_block}. Domain Skills: {skills_str}. Summary: {summary}.{proj_str}"
+
+
+def calibrate_direct_norm_ce(cross_score: Optional[float], raw_cosine: float) -> float:
+    """
+    Absolute calibration for 1-to-1 or small-batch direct matching so a single uploaded
+    resume does not collapse under min-max batch normalization (min == max).
+    """
+    norm_cos = min(1.0, max(0.0, (float(raw_cosine) - 0.74) / 0.18))
+    if cross_score is not None:
+        lce = math.log(1.0 + max(0.0, float(cross_score)) * 500.0)
+        norm_lce = min(1.0, max(0.0, lce / 2.2))
+        return round(0.55 * norm_lce + 0.45 * norm_cos, 4)
+    return round(max(0.0, min(1.0, (float(raw_cosine) - 0.70) / 0.25)), 4)
+
+
+def _parse_iso_or_date_utc(raw_val: str, is_end_bound: bool = False) -> datetime:
+    """Parses YYYY-MM-DD or ISO-8601 timestamp string into a timezone-aware UTC datetime."""
+    val = str(raw_val or "").strip()
+    if not val:
+        raise ValueError("Empty date value")
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", val):
+        dt = datetime.strptime(val, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        if is_end_bound:
+            dt = dt.replace(hour=23, minute=59, second=59, microsecond=999999)
+        return dt
+    normalized = val[:-1] + "+00:00" if val.endswith("Z") else val
+    dt = datetime.fromisoformat(normalized)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+    return dt
+
+
+def resolve_freshness_filter(
+    freshness: Optional[str] = None,
+    freshness_days: Optional[float] = None,
+    arrived_after: Optional[str] = None,
+    arrived_before: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Resolves resume arrival/update freshness constraints from presets
+    ('1m', '3m', '3-4_months', '6m', '1y', '2y', '10y', 'last_month', etc.),
+    numeric days (`freshness_days`), or explicit ISO/YYYY-MM-DD dates.
+    """
+    now_dt = datetime.now(timezone.utc)
+    after_str = (arrived_after or "").strip() or None
+    before_str = (arrived_before or "").strip() or None
+    preset_raw = (freshness or "").strip()
+
+    # 1. Explicit date bounds take priority if supplied
+    if after_str or before_str:
+        try:
+            after_dt = _parse_iso_or_date_utc(after_str, is_end_bound=False) if after_str else None
+            before_dt = _parse_iso_or_date_utc(before_str, is_end_bound=True) if before_str else None
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Invalid freshness date format: {e}")
+
+        if after_dt and before_dt and after_dt > before_dt:
+            raise HTTPException(status_code=400, detail="arrived_after must be earlier than or equal to arrived_before")
+
+        if after_dt and before_dt:
+            label = f"{after_dt.strftime('%Y-%m-%d')} to {before_dt.strftime('%Y-%m-%d')}"
+        elif after_dt:
+            label = f"Since {after_dt.strftime('%Y-%m-%d')}"
+        else:
+            label = f"Until {before_dt.strftime('%Y-%m-%d')}"
+
+        return {
+            "active": True,
+            "source": "date_range",
+            "preset": "custom",
+            "days": None,
+            "label": label,
+            "arrived_after": after_dt.isoformat() if after_dt else None,
+            "arrived_before": before_dt.isoformat() if before_dt else None,
+            "min_ts": round(after_dt.timestamp(), 3) if after_dt else None,
+            "max_ts": round(before_dt.timestamp(), 3) if before_dt else None,
+        }
+
+    # 2. Numeric days parameter
+    days_val: Optional[float] = None
+    source = "none"
+    label = "All Time"
+    preset_norm = re.sub(r"[\s\-]+", "_", preset_raw.lower()).strip("_")
+
+    if freshness_days is not None:
+        try:
+            d_num = float(freshness_days)
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=400, detail="freshness_days must be numeric")
+        if d_num > 0:
+            days_val = d_num
+            source = "days"
+            clean_d = int(d_num) if d_num.is_integer() else round(d_num, 1)
+            label = f"Last {clean_d} Day{'s' if clean_d != 1 else ''}"
+
+    # 3. Preset or natural-language string
+    elif preset_norm and preset_norm not in ("all", "all_time", "any", "none"):
+        preset_map = {
+            "7d": (7, "Last 7 Days"),
+            "last_7_days": (7, "Last 7 Days"),
+            "1w": (7, "Last 7 Days"),
+            "last_week": (7, "Last 7 Days"),
+            "1m": (30, "Last 1 Month"),
+            "30d": (30, "Last 1 Month"),
+            "last_month": (30, "Last 1 Month"),
+            "last_1_month": (30, "Last 1 Month"),
+            "3m": (90, "Last 3 Months"),
+            "90d": (90, "Last 3 Months"),
+            "last_3_months": (90, "Last 3 Months"),
+            "4m": (120, "Last 3–4 Months"),
+            "120d": (120, "Last 3–4 Months"),
+            "last_4_months": (120, "Last 4 Months"),
+            "3_4_months": (120, "Last 3–4 Months"),
+            "last_3_4_months": (120, "Last 3–4 Months"),
+            "6m": (180, "Last 6 Months"),
+            "180d": (180, "Last 6 Months"),
+            "last_6_months": (180, "Last 6 Months"),
+            "1y": (365, "Last 1 Year"),
+            "365d": (365, "Last 1 Year"),
+            "last_year": (365, "Last 1 Year"),
+            "last_1_year": (365, "Last 1 Year"),
+            "2y": (730, "Last 2 Years"),
+            "last_2_years": (730, "Last 2 Years"),
+            "5y": (1825, "Last 5 Years"),
+            "last_5_years": (1825, "Last 5 Years"),
+            "10y": (3650, "Last 10 Years"),
+            "last_10_years": (3650, "Last 10 Years"),
+        }
+        if preset_norm in preset_map:
+            days_val, label = preset_map[preset_norm]
+            source = "preset"
+        else:
+            m = re.search(
+                r"(?:(\d+(?:\.\d+)?)\s*(?:-|to)\s*)?(\d+(?:\.\d+)?)\s*(d|day|days|w|wk|week|weeks|m|mo|month|months|y|yr|yrs|year|years)\b",
+                preset_raw.lower(),
+            )
+            if not m:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Unsupported freshness value '{preset_raw}'. Use presets like 7d, 1m, 3m, 4m, 6m, 1y, 2y, 10y, freshness_days, or arrived_after/arrived_before."
+                )
+            qty = float(m.group(2))
+            unit = m.group(3)
+            if unit.startswith("d"):
+                days_val = qty
+            elif unit.startswith("w"):
+                days_val = qty * 7
+            elif unit.startswith("m"):
+                days_val = qty * 30
+            else:
+                days_val = qty * 365
+            source = "preset"
+            label = f"Last {preset_raw}"
+
+    if not days_val or days_val <= 0:
+        return {
+            "active": False,
+            "source": "none",
+            "preset": "all",
+            "days": None,
+            "label": "All Time",
+            "arrived_after": None,
+            "arrived_before": None,
+            "min_ts": None,
+            "max_ts": None,
+        }
+
+    cutoff_dt = now_dt - timedelta(days=days_val)
+    return {
+        "active": True,
+        "source": source,
+        "preset": preset_norm or f"{int(days_val)}d",
+        "days": days_val,
+        "label": label,
+        "arrived_after": cutoff_dt.isoformat(),
+        "arrived_before": now_dt.isoformat(),
+        "min_ts": round(cutoff_dt.timestamp(), 3),
+        "max_ts": None,
+    }
+
+
+def format_candidate_card_result(
+    rank: int,
+    pt_id: Any,
+    payload: dict,
+    raw_cosine: float,
+    cross_score: Optional[float],
+    match_percentage: float,
+    score_bd: Dict[str, Any],
+    query_text: str,
+    jd_lower: str,
+    extra: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Formats a scored candidate payload into the standard frontend/API card dictionary."""
+    p = payload or {}
+    candidate_skills = p.get("skills", []) or []
+    matched_skills = [
+        s for s in candidate_skills
+        if skill_matches_jd_text(s, query_text, jd_lower)
+    ]
+    other_skills = [s for s in candidate_skills if s not in matched_skills]
+
+    card = {
+        "rank": rank,
+        "id": pt_id,
+        "creator_id": p.get("creator_id"),
+        "client_id": p.get("client_id"),
+        "resume_id": p.get("resume_id"),
+        "resumeid": p.get("resume_id"),
+        "match_score": match_percentage,
+        "score_breakdown": score_bd,
+        "raw_score": round(float(raw_cosine), 4),
+        "cross_encoder_score": round(cross_score, 4) if cross_score is not None else None,
+        "name": resolve_candidate_display_name(p.get("name"), p.get("file_name", ""), p.get("email"), text=p.get("raw_text") or p.get("text") or ""),
+        "file_name": p.get("file_name", ""),
+        "email": p.get("email"),
+        "mobile_number": p.get("mobile_number"),
+        "linkedin": p.get("linkedin"),
+        "github": p.get("github"),
+        "total_experience": p.get("total_experience", 0.0),
+        "designations": p.get("designation", []) or [],
+        "company_details": p.get("company_details", []) or [],
+        "work_experience": p.get("work_experience", []) or [],
+        "education": p.get("EDUCATION", []) or [],
+        "degrees": p.get("degree", []) or [],
+        "matched_skills": matched_skills,
+        "other_skills": other_skills[:15],
+        "total_skills_count": len(candidate_skills),
+        "summary": p.get("summary", ""),
+        "gender": p.get("gender"),
+        "age": p.get("age"),
+        "dob": p.get("dob"),
+        "projects": p.get("projects", []) or [],
+        "certification": p.get("certification", []) or [],
+        "resume_arrived_at": p.get("resume_arrived_at"),
+        "resume_updated_at": p.get("resume_updated_at"),
+        "resume_updated_ts": p.get("resume_updated_ts"),
+    }
+    if extra:
+        card.update(extra)
+    return card
+
+
 @app.get("/", response_class=HTMLResponse)
 async def serve_ui(request: Request):
     """Serves the main interactive recruiter dashboard."""
@@ -1685,21 +2122,33 @@ async def serve_ui(request: Request):
 
 
 @app.get("/api/stats")
-async def get_stats():
-    """Returns database, collection and two-stage pipeline telemetry."""
+async def get_stats(request: Request):
+    """Returns database telemetry scoped by Admin creatorId (no recruiter clientId filtering)."""
     if not qdrant_client:
         raise HTTPException(status_code=503, detail="Database not ready")
 
+    raw_crid = _extract_param(request, None, "x-creator-id", "creatorId", "creator_id")
+    eff_crid = None if (raw_crid and raw_crid.lower() in ("__all__", "all")) else raw_crid
+
+    raw_cid = _extract_param(request, None, "x-client-id", "clientId", "client_id")
+    eff_cid = None if (raw_cid and raw_cid.lower() in ("__all__", "all")) else raw_cid
+
     try:
         col_info = qdrant_client.get_collection(COLLECTION_NAME)
-        points_count = col_info.points_count
+        points_count = get_client_points_count(eff_crid, None) if eff_crid else col_info.points_count
         status = col_info.status.value if hasattr(col_info.status, "value") else str(col_info.status)
     except Exception as e:
         points_count = 0
         status = f"Error: {e}"
 
+    scope_mode = "creator_all_clients" if eff_crid else "unscoped"
+
     return {
         "collection": COLLECTION_NAME,
+        "creator_id": eff_crid,
+        "client_id": eff_cid,
+        "filter_by_client": False,
+        "scope_mode": scope_mode,
         "points_count": points_count,
         "status": status,
         "embedding_model": EMBED_MODEL_NAME,
@@ -1726,7 +2175,19 @@ async def match_jd(
     experience_text: Optional[str] = Form(None),
     mandatory_skills: Optional[str] = Form(None),
     exclude_keywords: Optional[str] = Form(None),
-    enable_rerank: Optional[bool] = Form(True)
+    enable_rerank: Optional[bool] = Form(True),
+    freshness: Optional[str] = Form(None),
+    freshness_days: Optional[float] = Form(None),
+    arrived_after: Optional[str] = Form(None),
+    arrived_before: Optional[str] = Form(None),
+    creatorId: Optional[str] = Form(None),
+    creator_id: Optional[str] = Form(None),
+    clientId: Optional[str] = Form(None),
+    client_id: Optional[str] = Form(None),
+    resumeid: Optional[str] = Form(None),
+    resumeId: Optional[str] = Form(None),
+    resume_id: Optional[str] = Form(None),
+    filter_by_client: Optional[bool] = Form(False),
 ):
     """
     Main endpoint for matching a Job Description against the 590 resumes.
@@ -1755,6 +2216,13 @@ async def match_jd(
     jd_file_bytes = None
     extraction_method = "Pasted Text / JSON Body"
     eff_enable_rerank = True
+    eff_freshness = ""
+    eff_freshness_days = None
+    eff_arrived_after = ""
+    eff_arrived_before = ""
+    raw_creator_id = ""
+    raw_client_id = ""
+    raw_resume_id = ""
 
     if "application/json" in content_type:
         try:
@@ -1774,6 +2242,14 @@ async def match_jd(
                 legacy_min_exp = None
         eff_mandatory_skills = str(body.get("mandatory_skills", "") or "")
         eff_enable_rerank = bool(body.get("enable_rerank", True))
+        eff_freshness = str(body.get("freshness") or "").strip()
+        if body.get("freshness_days") is not None:
+            eff_freshness_days = body.get("freshness_days")
+        eff_arrived_after = str(body.get("arrived_after") or "").strip()
+        eff_arrived_before = str(body.get("arrived_before") or "").strip()
+        raw_creator_id = str(body.get("creatorId") or body.get("creator_id") or "").strip()
+        raw_client_id = str(body.get("clientId") or body.get("client_id") or "").strip()
+        raw_resume_id = str(body.get("resumeid") or body.get("resumeId") or body.get("resume_id") or "").strip()
     else:
         eff_limit = int(limit) if limit is not None else 10
         raw_exp_text = (experience_text or experience or "").strip()
@@ -1787,6 +2263,13 @@ async def match_jd(
                 legacy_min_exp = None
         eff_mandatory_skills = mandatory_skills or ""
         eff_enable_rerank = bool(enable_rerank) if enable_rerank is not None else True
+        eff_freshness = str(freshness or "").strip()
+        eff_freshness_days = freshness_days
+        eff_arrived_after = str(arrived_after or "").strip()
+        eff_arrived_before = str(arrived_before or "").strip()
+        raw_creator_id = str(creatorId or creator_id or "").strip()
+        raw_client_id = str(clientId or client_id or "").strip()
+        raw_resume_id = str(resumeid or resumeId or resume_id or "").strip()
 
         if jd_file and jd_file.filename:
             source_filename = Path(jd_file.filename).name
@@ -1809,11 +2292,18 @@ async def match_jd(
                     limit_requested=eff_limit,
                     enable_rerank=eff_enable_rerank,
                     error_detail=str(e),
+                    client_id=_extract_param(request, raw_client_id, "x-client-id", "clientId", "client_id"),
+                    creator_id=_extract_param(request, raw_creator_id, "x-creator-id", "creatorId", "creator_id"),
                 )
                 raise HTTPException(status_code=400, detail=f"Failed to read uploaded JD: {e}")
         elif jd_text:
             query_text = jd_text.strip()
             extraction_method = "Pasted Text"
+
+    eff_creator_id = resolve_tenant_creator_id(request, raw_creator_id)
+    raw_opt_cid = _extract_param(request, raw_client_id, "x-client-id", "clientId", "client_id")
+    eff_client_id = None if (raw_opt_cid and raw_opt_cid.lower() in ("__all__", "all")) else raw_opt_cid
+    eff_resume_id = resolve_optional_resume_id(request, raw_resume_id)
 
     if not query_text or len(query_text) < 15:
         raise HTTPException(
@@ -1871,8 +2361,45 @@ async def match_jd(
     if not demo_criteria:
         demo_criteria = parse_demographic_criteria(query_text)
 
+    # Resume freshness (arrival/update timestamp) filter
+    freshness_filter = resolve_freshness_filter(
+        freshness=eff_freshness,
+        freshness_days=eff_freshness_days,
+        arrived_after=eff_arrived_after,
+        arrived_before=eff_arrived_before,
+    )
+
     must_conditions = list(filter_conditions)
     must_not_conditions = []
+
+    if eff_creator_id is not None:
+        must_conditions.append(
+            models.FieldCondition(
+                key="creator_id",
+                match=models.MatchValue(value=eff_creator_id),
+            )
+        )
+    if eff_resume_id is not None:
+        must_conditions.append(
+            models.FieldCondition(
+                key="resume_id",
+                match=models.MatchValue(value=eff_resume_id),
+            )
+        )
+
+    if freshness_filter.get("active"):
+        ts_range_kwargs = {}
+        if freshness_filter.get("min_ts") is not None:
+            ts_range_kwargs["gte"] = float(freshness_filter["min_ts"])
+        if freshness_filter.get("max_ts") is not None:
+            ts_range_kwargs["lte"] = float(freshness_filter["max_ts"])
+        if ts_range_kwargs:
+            must_conditions.append(
+                models.FieldCondition(
+                    key="resume_updated_ts",
+                    range=models.Range(**ts_range_kwargs),
+                )
+            )
 
     if demo_criteria.get("gender"):
         req_g = demo_criteria["gender"].lower()
@@ -1911,7 +2438,7 @@ async def match_jd(
     # 5. Stage 1: Fast Candidate Retrieval via Qdrant Bi-Encoder
     t_search_start = time.perf_counter()
     # Broaden Stage 1 pool so FlashRank has access to in-range, near-range, and demographic-tiered talent
-    base_pool = 120 if (demo_criteria or exclusion_terms) else 60
+    base_pool = 120 if (demo_criteria or exclusion_terms or freshness_filter.get("active")) else 60
     initial_fetch_limit = max(eff_limit * 8, base_pool) if (eff_enable_rerank and ranker) else max(eff_limit * 4, 30)
     search_response = qdrant_client.query_points(
         collection_name=COLLECTION_NAME,
@@ -1947,46 +2474,10 @@ async def match_jd(
     candidate_items = []
 
     if eff_enable_rerank and ranker and filtered_points:
-        passages = []
-        for pt in filtered_points:
-            p = pt.payload or {}
-            desigs = ", ".join(p.get("designation", [])[:5])
-            all_skills = p.get("skills", []) or []
-            # Exclude generic soft skills from cross-encoder passage to evaluate domain competencies only
-            domain_skills = [s for s in all_skills if s.strip().lower() not in GENERIC_SOFT_SKILLS]
-            skills_str = ", ".join(domain_skills[:25])
-            exp = p.get("total_experience", 0.0)
-            summary = p.get("summary") or ""
-
-            # Structured work experience responsibilities for cross-encoder
-            we_list = p.get("work_experience") or []
-            exp_resp = []
-            if we_list:
-                for idx, we in enumerate(we_list[:5]):
-                    r = we.get("role") or ""
-                    c = we.get("company") or ""
-                    resp = we.get("responsibilities") or []
-                    if idx == 0:
-                        sel = resp[:3]
-                    elif idx == 1:
-                        sel = resp[:2]
-                    else:
-                        sel = resp[:1]
-                    b_text = " ".join([b.strip() for b in sel])
-                    if b_text:
-                        exp_resp.append(f"{r} @ {c}: {b_text}")
-                    elif r or c:
-                        exp_resp.append(f"{r} @ {c}")
-            elif p.get("company_details"):
-                comp_lines = [c for c in p.get("company_details", []) if not c.startswith("EXPERIENCE") and not c.startswith("Total experience")]
-                exp_resp = comp_lines[:5]
-
-            exp_block = " | ".join(exp_resp)
-            proj_list = p.get("projects") or []
-            proj_str = f" Projects: {'; '.join([str(x).strip() for x in proj_list[:3]])}" if proj_list else ""
-            deg_str = ", ".join(p.get("degree", [])[:4])
-            text_block = f"Role: {desigs}. Degrees: {deg_str}. Experience: {exp} years. Work: {exp_block}. Domain Skills: {skills_str}. Summary: {summary}.{proj_str}"
-            passages.append({"id": pt.id, "text": text_block, "pt": pt})
+        passages = [
+            {"id": pt.id, "text": build_cross_encoder_passage(pt.payload or {}), "pt": pt}
+            for pt in filtered_points
+        ]
 
         t_rerank_start = time.perf_counter()
         jd_title = eff_target_role if eff_target_role else extract_jd_title(query_text)
@@ -2082,59 +2573,24 @@ async def match_jd(
         candidate_items = scored_pts[:eff_limit]
 
     # 7. Format Candidate Cards with Multi-Factor Metrics
-    candidates = []
-    for rank, (pt, cross_score, match_percentage, score_bd) in enumerate(candidate_items, 1):
-        payload = pt.payload or {}
-        candidate_skills = payload.get("skills", []) or []
-
-        matched_skills = [
-            s for s in candidate_skills
-            if skill_matches_jd_text(s, query_text, jd_lower)
-        ]
-        other_skills = [
-            s for s in candidate_skills
-            if s not in matched_skills
-        ]
-
-        raw_cosine = float(pt.score)
-
-        candidates.append({
-            "rank": rank,
-            "id": pt.id,
-            "match_score": match_percentage,
-            "score_breakdown": score_bd,
-            "raw_score": round(raw_cosine, 4),
-            "cross_encoder_score": round(cross_score, 4) if cross_score is not None else None,
-            "name": resolve_candidate_display_name(payload.get("name"), payload.get("file_name", ""), payload.get("email"), text=payload.get("raw_text") or payload.get("text") or ""),
-            "file_name": payload.get("file_name", ""),
-            "email": payload.get("email"),
-            "mobile_number": payload.get("mobile_number"),
-            "linkedin": payload.get("linkedin"),
-            "github": payload.get("github"),
-            "total_experience": payload.get("total_experience", 0.0),
-            "designations": payload.get("designation", []) or [],
-            "company_details": payload.get("company_details", []) or [],
-            "work_experience": payload.get("work_experience", []) or [],
-            "education": payload.get("EDUCATION", []) or [],
-            "degrees": payload.get("degree", []) or [],
-            "matched_skills": matched_skills,
-            "other_skills": other_skills[:15],
-            "total_skills_count": len(candidate_skills),
-            "summary": payload.get("summary", ""),
-            "gender": payload.get("gender"),
-            "age": payload.get("age"),
-            "dob": payload.get("dob"),
-            "projects": payload.get("projects", []) or [],
-            "certification": payload.get("certification", []) or [],
-        })
+    candidates = [
+        format_candidate_card_result(
+            rank=rank,
+            pt_id=pt.id,
+            payload=pt.payload or {},
+            raw_cosine=float(pt.score),
+            cross_score=cross_score,
+            match_percentage=match_percentage,
+            score_bd=score_bd,
+            query_text=query_text,
+            jd_lower=jd_lower,
+        )
+        for rank, (pt, cross_score, match_percentage, score_bd) in enumerate(candidate_items, 1)
+    ]
 
     total_time_ms = round((time.perf_counter() - t_start) * 1000, 1)
 
-    try:
-        col_info = qdrant_client.get_collection(COLLECTION_NAME)
-        total_db_points = col_info.points_count
-    except Exception:
-        total_db_points = 0
+    total_db_points = get_client_points_count(eff_creator_id, None)
 
     role_source = "manual_override" if eff_target_role else ("auto_detected" if (jd_title and jd_title != "Target Role") else "none")
     jd_quals_list = sorted(list(jd_reqs)) if jd_reqs else []
@@ -2170,13 +2626,534 @@ async def match_jd(
         embed_time_ms=round(t_embed * 1000, 1),
         search_time_ms=round(t_search * 1000, 1),
         rerank_time_ms=round(t_rerank * 1000, 1),
+        freshness_filter=freshness_filter if freshness_filter.get("active") else None,
+        client_id=eff_client_id,
+        creator_id=eff_creator_id,
     )
 
     return {
         "success": True,
         "search_id": search_id,
+        "creator_id": eff_creator_id,
+        "creatorId": eff_creator_id,
+        "client_id": eff_client_id,
+        "clientId": eff_client_id,
+        "resume_id": eff_resume_id,
+        "resumeid": eff_resume_id,
+        "filter_by_client": False,
+        "scope_mode": "creator_all_clients",
         "total_database_points": total_db_points,
         "total_matches": len(candidates),
+        "jd_title": jd_title,
+        "role_source": role_source,
+        "jd_qualifications": jd_quals_list,
+        "experience_filter": exp_filter,
+        "demographics_filter": demo_criteria if demo_criteria else None,
+        "freshness_filter": freshness_filter if freshness_filter.get("active") else None,
+        "additional_info": eff_additional_info if eff_additional_info else None,
+        "exclusions": exclusions_payload,
+        "total_time_ms": total_time_ms,
+        "embed_time_ms": round(t_embed * 1000, 1),
+        "search_time_ms": round(t_search * 1000, 1),
+        "rerank_time_ms": round(t_rerank * 1000, 1),
+        "two_stage_rerank": bool(eff_enable_rerank and ranker),
+        "reranker_model": RERANK_MODEL_NAME if (eff_enable_rerank and ranker) else None,
+        "source_file": source_filename,
+        "extraction_method": extraction_method,
+        "char_count": len(query_text),
+        "word_count": len(query_text.split()),
+        "query_preview": query_text[:200] + ("..." if len(query_text) > 200 else ""),
+        "extracted_text": query_text,
+        "candidates": candidates
+    }
+
+
+@app.post("/api/match-direct")
+async def match_jd_direct(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    jd_text: Optional[str] = Form(None),
+    jd_file: Optional[UploadFile] = File(None),
+    resume_files: Optional[List[UploadFile]] = File(None),
+    resume_file: Optional[UploadFile] = File(None),
+    additional_info: Optional[str] = Form(None),
+    target_role: Optional[str] = Form(None),
+    role: Optional[str] = Form(None),
+    min_experience: Optional[float] = Form(None),
+    experience: Optional[str] = Form(None),
+    experience_text: Optional[str] = Form(None),
+    mandatory_skills: Optional[str] = Form(None),
+    exclude_keywords: Optional[str] = Form(None),
+    enable_rerank: Optional[bool] = Form(True),
+    save_to_db: Optional[bool] = Form(True),
+    creatorId: Optional[str] = Form(None),
+    creator_id: Optional[str] = Form(None),
+    clientId: Optional[str] = Form(None),
+    client_id: Optional[str] = Form(None),
+    resumeid: Optional[str] = Form(None),
+    resumeId: Optional[str] = Form(None),
+    resume_id: Optional[str] = Form(None),
+    resumeids: Optional[str] = Form(None),
+    resumeIds: Optional[str] = Form(None),
+    resume_ids: Optional[str] = Form(None),
+):
+    """
+    Direct 1-to-1 or 1-to-N comparison: matches one Job Description (text or file)
+    directly against one or more uploaded resume files without searching the entire DB.
+    When save_to_db=True (default), parsed resumes are also synced into Qdrant if new.
+    Always returns exact percentage scores for every uploaded resume, including < 35% scores.
+    """
+    t_start = time.perf_counter()
+    search_id = str(uuid.uuid4())
+    client_ip = request.client.host if request.client else None
+
+    uploaded_resumes = [
+        uf for uf in ((resume_files or []) + ([resume_file] if resume_file else []))
+        if uf and uf.filename
+    ]
+    if not uploaded_resumes:
+        raise HTTPException(status_code=400, detail="Please upload at least one resume file to compare.")
+
+    eff_save_to_db = True if save_to_db is None else bool(save_to_db)
+    raw_crid = creatorId or creator_id
+    raw_cid = clientId or client_id
+    if eff_save_to_db:
+        eff_creator_id, eff_client_id = resolve_required_upload_tenants(request, raw_crid, raw_cid)
+    else:
+        opt_crid = _extract_param(request, raw_crid, "x-creator-id", "creatorId", "creator_id")
+        opt_cid = _extract_param(request, raw_cid, "x-client-id", "clientId", "client_id")
+        eff_creator_id = None if (opt_crid and opt_crid.lower() in ("__all__", "all")) else opt_crid
+        eff_client_id = None if (opt_cid and opt_cid.lower() in ("__all__", "all")) else opt_cid
+
+    scalar_resume_id = resolve_optional_resume_id(request, resumeid, resumeId, resume_id)
+    try:
+        direct_form_data = await request.form()
+    except Exception:
+        direct_form_data = None
+    batch_resume_ids = _extract_batch_resume_ids(
+        request,
+        direct_form_data,
+        len(uploaded_resumes),
+        scalar_fallback=scalar_resume_id,
+        explicit_list_fallback=resumeids or resumeIds or resume_ids,
+    )
+
+    eff_enable_rerank = True if enable_rerank is None else bool(enable_rerank)
+    raw_exp_text = (experience_text or experience or "").strip()
+    eff_additional_info = str(additional_info or "").strip()
+    eff_exclude_keywords = str(exclude_keywords or "").strip()
+    eff_target_role = str(target_role or role or "").strip()
+    eff_mandatory_skills = mandatory_skills or ""
+
+    legacy_min_exp = None
+    if min_experience is not None:
+        try:
+            legacy_min_exp = float(min_experience)
+        except (ValueError, TypeError):
+            legacy_min_exp = None
+
+    query_text = ""
+    source_filename = None
+    jd_file_bytes = None
+    extraction_method = "Pasted Text"
+
+    if jd_file and jd_file.filename:
+        source_filename = Path(jd_file.filename).name
+        jd_file_bytes = await jd_file.read()
+        try:
+            query_text, extraction_method = extract_text_from_upload(source_filename, jd_file_bytes)
+        except Exception as e:
+            background_tasks.add_task(
+                audit_logger.log_search,
+                search_id=search_id,
+                client_ip=client_ip,
+                source_file=source_filename,
+                jd_file_bytes=jd_file_bytes,
+                extraction_method="Failed Upload Extraction",
+                target_role_input=eff_target_role,
+                experience_input=raw_exp_text,
+                additional_info_input=eff_additional_info,
+                exclude_keywords_input=eff_exclude_keywords,
+                mandatory_skills_input=eff_mandatory_skills,
+                limit_requested=len(uploaded_resumes),
+                enable_rerank=eff_enable_rerank,
+                error_detail=str(e),
+                match_mode="direct_match",
+                client_id=eff_client_id,
+                creator_id=eff_creator_id,
+            )
+            raise HTTPException(status_code=400, detail=f"Failed to read uploaded JD: {e}")
+    elif jd_text:
+        query_text = jd_text.strip()
+
+    if not query_text or len(query_text) < 15:
+        raise HTTPException(
+            status_code=400,
+            detail="Please provide a valid Job Description with at least 15 characters, or upload a JD document."
+        )
+
+    exp_filter = resolve_experience_filter(
+        experience_text=raw_exp_text,
+        additional_info=eff_additional_info,
+        jd_text=query_text,
+        legacy_min_exp=legacy_min_exp
+    )
+    min_exp = exp_filter.get("min_experience")
+    max_exp = exp_filter.get("max_experience")
+    exp_filter["mode"] = "direct_comparison"
+    exp_filter["applied_search_range"] = {
+        "min": min_exp,
+        "max": max_exp,
+        "strategy": "Direct Resume Comparison (all uploaded resumes scored)"
+    }
+
+    exclusion_terms = parse_exclusion_terms(eff_exclude_keywords, eff_additional_info)
+    demo_criteria = parse_demographic_criteria(eff_additional_info)
+    if not demo_criteria:
+        demo_criteria = parse_demographic_criteria(query_text)
+
+    jd_lower = query_text.lower()
+    jd_title = eff_target_role if eff_target_role else extract_jd_title(query_text)
+    jd_reqs = extract_jd_qualifications(query_text)
+    req_skills_list = [s.strip() for s in eff_mandatory_skills.split(",") if s.strip()]
+
+    t_embed_start = time.perf_counter()
+    clean_job_query = clean_jd_text(query_text)
+    jd_vec = np.array(list(embed_model.embed([clean_job_query]))[0], dtype=np.float32)
+    jd_norm = float(np.linalg.norm(jd_vec))
+    t_embed = time.perf_counter() - t_embed_start
+
+    # Parse (and optionally persist to Qdrant) every uploaded resume
+    t_parse_start = time.perf_counter()
+    processed_items = []
+    parse_errors = []
+
+    for idx, upload_file in enumerate(uploaded_resumes):
+        safe_filename = Path(upload_file.filename).name
+        item_resume_id = batch_resume_ids[idx] if idx < len(batch_resume_ids) else None
+        t_file_start = time.perf_counter()
+        try:
+            content = await upload_file.read()
+            if not content:
+                raise ValueError("Uploaded file is empty")
+
+            point_id = None
+            saved_flag = False
+            update_reasons = []
+            payload = None
+            res_vec = None
+
+            if eff_save_to_db:
+                rel_parts = [p for p in (sanitize_client_dir(eff_creator_id), sanitize_client_dir(eff_client_id)) if p]
+                dest_dir = RESUMES_DIR.joinpath(*rel_parts) if rel_parts else RESUMES_DIR
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                dest_file = dest_dir / safe_filename
+                with open(dest_file, "wb") as f:
+                    f.write(content)
+
+                flat_record = process_resume(
+                    file_path=str(dest_file),
+                    resume_id=0,
+                    output_dir=str(BASE_DIR / "flat_json"),
+                    verbose=False
+                )
+                if not flat_record or not isinstance(flat_record, dict):
+                    raise ValueError("ATS parser returned empty record")
+                if item_resume_id:
+                    flat_record["resume_id"] = item_resume_id
+
+                if qdrant_client:
+                    point_id = sync_resume_to_qdrant(
+                        parsed_record=flat_record,
+                        filename=safe_filename,
+                        file_bytes=content,
+                        client_id=eff_client_id,
+                        creator_id=eff_creator_id,
+                        resume_id=item_resume_id,
+                    )
+                    saved_flag = point_id is not None
+
+                update_reasons = flat_record.get("update_reasons", []) or []
+
+                if qdrant_client and point_id is not None:
+                    try:
+                        retrieved = qdrant_client.retrieve(
+                            collection_name=COLLECTION_NAME,
+                            ids=[point_id],
+                            with_payload=True,
+                            with_vectors=True
+                        )
+                        if retrieved:
+                            pt_rec = retrieved[0]
+                            if pt_rec.payload:
+                                payload = pt_rec.payload
+                            vec_data = pt_rec.vector
+                            if isinstance(vec_data, dict):
+                                vec_data = next(iter(vec_data.values()), None)
+                            if vec_data is not None:
+                                res_vec = np.array(vec_data, dtype=np.float32)
+                    except Exception:
+                        pass
+
+                if payload is None:
+                    payload = dict(flat_record)
+                    payload.setdefault("file_name", safe_filename)
+                if item_resume_id and not payload.get("resume_id"):
+                    payload["resume_id"] = item_resume_id
+
+                parse_sec = round(time.perf_counter() - t_file_start, 2)
+                resolved_name = resolve_candidate_display_name(
+                    payload.get("name"),
+                    safe_filename,
+                    payload.get("email"),
+                    text=payload.get("raw_text") or payload.get("text") or ""
+                )
+                background_tasks.add_task(
+                    audit_logger.log_resume_upload,
+                    client_ip=client_ip,
+                    file_name=safe_filename,
+                    point_id=point_id,
+                    resolved_name=resolved_name,
+                    total_experience=payload.get("total_experience", 0.0),
+                    designations=payload.get("designation", []) or [],
+                    skills_count=len(payload.get("skills", []) or []),
+                    email=payload.get("email"),
+                    mobile_number=payload.get("mobile_number"),
+                    update_reasons=update_reasons,
+                    parsing_time_seconds=parse_sec,
+                    status="success",
+                    client_id=eff_client_id,
+                    creator_id=eff_creator_id,
+                    resume_id=payload.get("resume_id"),
+                )
+            else:
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    tmp_path = Path(tmp_dir) / safe_filename
+                    with open(tmp_path, "wb") as f:
+                        f.write(content)
+                    flat_record = process_resume(
+                        file_path=str(tmp_path),
+                        resume_id=0,
+                        output_dir=tmp_dir,
+                        verbose=False
+                    )
+                if not flat_record or not isinstance(flat_record, dict):
+                    raise ValueError("ATS parser returned empty record")
+                payload = dict(flat_record)
+                payload.setdefault("file_name", safe_filename)
+                if eff_creator_id:
+                    payload["creator_id"] = eff_creator_id
+                if eff_client_id:
+                    payload["client_id"] = eff_client_id
+                if item_resume_id:
+                    payload["resume_id"] = item_resume_id
+                parse_sec = round(time.perf_counter() - t_file_start, 2)
+
+            if res_vec is None:
+                cand_text = build_candidate_search_text(payload)
+                if not cand_text.strip():
+                    cand_text = safe_filename
+                res_vec = np.array(list(embed_model.embed([cand_text]))[0], dtype=np.float32)
+
+            res_norm = float(np.linalg.norm(res_vec))
+            raw_cosine = float(np.dot(jd_vec, res_vec) / (jd_norm * res_norm)) if (jd_norm > 0 and res_norm > 0) else 0.0
+
+            processed_items.append({
+                "temp_idx": idx,
+                "point_id": point_id,
+                "file_name": safe_filename,
+                "payload": payload,
+                "raw_cosine": raw_cosine,
+                "saved_to_db": saved_flag,
+                "update_reasons": update_reasons,
+                "parsing_time_seconds": parse_sec,
+            })
+        except Exception as e:
+            parse_errors.append({"file_name": safe_filename, "error": str(e)})
+            if eff_save_to_db:
+                background_tasks.add_task(
+                    audit_logger.log_resume_upload,
+                    client_ip=client_ip,
+                    file_name=safe_filename,
+                    parsing_time_seconds=round(time.perf_counter() - t_file_start, 2),
+                    status="error",
+                    error_detail=str(e),
+                    client_id=eff_client_id,
+                    creator_id=eff_creator_id,
+                    resume_id=item_resume_id,
+                )
+
+    t_search = time.perf_counter() - t_parse_start
+
+    if not processed_items:
+        err_msg = "; ".join([f"{err['file_name']}: {err['error']}" for err in parse_errors]) or "No valid resumes parsed."
+        background_tasks.add_task(
+            audit_logger.log_search,
+            search_id=search_id,
+            client_ip=client_ip,
+            source_file=source_filename,
+            jd_file_bytes=jd_file_bytes,
+            extraction_method=extraction_method,
+            jd_text=query_text,
+            jd_title=jd_title,
+            target_role_input=eff_target_role,
+            experience_input=raw_exp_text,
+            additional_info_input=eff_additional_info,
+            exclude_keywords_input=eff_exclude_keywords,
+            mandatory_skills_input=eff_mandatory_skills,
+            limit_requested=len(uploaded_resumes),
+            enable_rerank=eff_enable_rerank,
+            error_detail=err_msg,
+            match_mode="direct_match",
+            client_id=eff_client_id,
+            creator_id=eff_creator_id,
+        )
+        raise HTTPException(status_code=400, detail=f"Failed to parse uploaded resume(s): {err_msg}")
+
+    # Stage 2: Cross-Encoder Evaluation (with calibrated absolute normalization for 1-to-1 / small batches)
+    t_rerank = 0.0
+    cross_scores_map: Dict[int, float] = {}
+    if eff_enable_rerank and ranker:
+        t_rerank_start = time.perf_counter()
+        passages = [
+            {"id": item["temp_idx"], "text": build_cross_encoder_passage(item["payload"])}
+            for item in processed_items
+        ]
+        reqs_str = f" Required Qualifications: {', '.join(sorted(jd_reqs))}." if jd_reqs else ""
+        rerank_query = f"Target Role: {jd_title}.{reqs_str} {extract_rerank_query(query_text, max_chars=1200)}"
+        if eff_additional_info:
+            rerank_query = f"{rerank_query}\n\nAdditional Recruiter Requirements & Notes:\n{eff_additional_info}"
+        reranked = ranker.rerank(RerankRequest(query=rerank_query, passages=passages))
+        for r in reranked:
+            cross_scores_map[int(r["id"])] = float(r["score"])
+        t_rerank = time.perf_counter() - t_rerank_start
+
+    excluded_candidates_info = []
+    scored_entries = []
+
+    for item in processed_items:
+        p = item["payload"]
+        cs = cross_scores_map.get(item["temp_idx"])
+        norm_ce = calibrate_direct_norm_ce(cs, item["raw_cosine"])
+
+        composite_score, score_bd = compute_composite_match_score(
+            payload=p,
+            norm_ce=norm_ce,
+            jd_title=jd_title,
+            jd_reqs=jd_reqs,
+            query_text=query_text,
+            min_exp=min_exp,
+            max_exp=max_exp,
+            demo_criteria=demo_criteria
+        )
+
+        # Evaluate exclusions without dropping so direct uploads always display their exact %
+        is_excl = False
+        excl_reason = None
+        if exclusion_terms:
+            is_excl, matched_term, matched_detail = check_candidate_excluded(p, exclusion_terms)
+            if is_excl:
+                excl_reason = f"Matches excluded term '{matched_term}' ({matched_detail})"
+                resolved_name = resolve_candidate_display_name(p.get("name"), item["file_name"], p.get("email"))
+                excluded_candidates_info.append({
+                    "id": item["point_id"],
+                    "name": resolved_name,
+                    "file_name": item["file_name"],
+                    "term": matched_term,
+                    "reason": matched_detail
+                })
+
+        # Flag missing mandatory skills without hiding the uploaded resume
+        cand_skills_lower = {str(s).strip().lower() for s in (p.get("skills", []) or [])}
+        missing_mandatory = [
+            req_s for req_s in req_skills_list
+            if req_s.lower() not in cand_skills_lower and req_s.lower() not in str(p.get("raw_text") or p.get("text") or "").lower()
+        ]
+
+        scored_entries.append((item, cs, composite_score, score_bd, is_excl, excl_reason, missing_mandatory))
+
+    scored_entries.sort(key=lambda x: (x[2], x[0]["raw_cosine"]), reverse=True)
+
+    candidates = []
+    for rank, (item, cs, composite_score, score_bd, is_excl, excl_reason, missing_mandatory) in enumerate(scored_entries, 1):
+        candidates.append(
+            format_candidate_card_result(
+                rank=rank,
+                pt_id=item["point_id"],
+                payload=item["payload"],
+                raw_cosine=item["raw_cosine"],
+                cross_score=cs,
+                match_percentage=composite_score,
+                score_bd=score_bd,
+                query_text=query_text,
+                jd_lower=jd_lower,
+                extra={
+                    "saved_to_db": item["saved_to_db"],
+                    "update_reasons": item["update_reasons"],
+                    "excluded": is_excl,
+                    "exclusion_reason": excl_reason,
+                    "missing_mandatory_skills": missing_mandatory,
+                    "parsing_time_seconds": item["parsing_time_seconds"],
+                }
+            )
+        )
+
+    total_time_ms = round((time.perf_counter() - t_start) * 1000, 1)
+
+    total_db_points = get_client_points_count(eff_creator_id, None)
+
+    role_source = "manual_override" if eff_target_role else ("auto_detected" if (jd_title and jd_title != "Target Role") else "none")
+    jd_quals_list = sorted(list(jd_reqs)) if jd_reqs else []
+    exclusions_payload = {
+        "applied_terms": exclusion_terms,
+        "excluded_count": len(excluded_candidates_info),
+        "excluded_candidates": excluded_candidates_info
+    }
+
+    background_tasks.add_task(
+        audit_logger.log_search,
+        search_id=search_id,
+        client_ip=client_ip,
+        source_file=source_filename,
+        jd_file_bytes=jd_file_bytes,
+        extraction_method=extraction_method,
+        jd_text=query_text,
+        jd_title=jd_title,
+        role_source=role_source,
+        target_role_input=eff_target_role,
+        experience_input=raw_exp_text,
+        additional_info_input=eff_additional_info,
+        exclude_keywords_input=eff_exclude_keywords,
+        mandatory_skills_input=eff_mandatory_skills,
+        limit_requested=len(uploaded_resumes),
+        enable_rerank=eff_enable_rerank,
+        experience_filter=exp_filter,
+        demographics_filter=demo_criteria if demo_criteria else None,
+        exclusions=exclusions_payload,
+        jd_qualifications=jd_quals_list,
+        candidates=candidates,
+        total_time_ms=total_time_ms,
+        embed_time_ms=round(t_embed * 1000, 1),
+        search_time_ms=round(t_search * 1000, 1),
+        rerank_time_ms=round(t_rerank * 1000, 1),
+        match_mode="direct_match",
+        client_id=eff_client_id,
+        creator_id=eff_creator_id,
+    )
+
+    return {
+        "success": True,
+        "match_mode": "direct_match",
+        "search_id": search_id,
+        "creator_id": eff_creator_id,
+        "creatorId": eff_creator_id,
+        "client_id": eff_client_id,
+        "clientId": eff_client_id,
+        "save_to_db": eff_save_to_db,
+        "total_database_points": total_db_points,
+        "total_uploaded": len(uploaded_resumes),
+        "total_matches": len(candidates),
+        "errors": parse_errors,
         "jd_title": jd_title,
         "role_source": role_source,
         "jd_qualifications": jd_quals_list,
@@ -2236,10 +3213,12 @@ async def extract_jd_preview(jd_file: UploadFile = File(...)):
 
 
 @app.get("/api/candidate/{candidate_id}")
-async def get_candidate_details(candidate_id: int):
-    """Retrieves full candidate payload and raw json by sequential counting ID."""
+async def get_candidate_details(request: Request, candidate_id: int):
+    """Retrieves full candidate payload by Point ID scoped by Admin creatorId (no recruiter clientId filtering)."""
     if not qdrant_client:
         raise HTTPException(status_code=503, detail="Database not ready")
+
+    eff_creator_id = resolve_tenant_creator_id(request)
 
     records = qdrant_client.retrieve(
         collection_name=COLLECTION_NAME,
@@ -2250,16 +3229,69 @@ async def get_candidate_details(candidate_id: int):
         raise HTTPException(status_code=404, detail="Candidate not found")
 
     payload = dict(records[0].payload or {})
+    if str(payload.get("creator_id") or "") != eff_creator_id:
+        raise HTTPException(status_code=404, detail="Candidate not found for this creatorId")
+
+    payload["resumeid"] = payload.get("resume_id")
     payload["name"] = resolve_candidate_display_name(payload.get("name"), payload.get("file_name", ""), payload.get("email"), text=payload.get("raw_text") or payload.get("text") or "")
     return payload
 
 
 @app.get("/api/resume/{file_name}")
-async def download_original_resume(file_name: str):
-    """Serves the original resume file (PDF/DOCX/DOC) for browser preview or download."""
+async def download_original_resume(request: Request, file_name: str):
+    """Serves the original resume file (PDF/DOCX/DOC) scoped by Admin creatorId across all its recruiters."""
+    eff_creator_id = resolve_tenant_creator_id(request)
+    eff_client_id = _extract_param(request, None, "x-client-id", "clientId", "client_id")
+    if eff_client_id and eff_client_id.lower() in ("__all__", "all"):
+        eff_client_id = None
     safe_file_name = Path(file_name).name
-    resume_path = RESUMES_DIR / safe_file_name
-    if not resume_path.exists():
+
+    resume_path = None
+    safe_crdir = sanitize_client_dir(eff_creator_id)
+    safe_cdir = sanitize_client_dir(eff_client_id) if eff_client_id else ""
+
+    # Check Qdrant record under creator_id for exact stored_rel_path or ownership
+    matched_payload = None
+    if qdrant_client:
+        try:
+            must_conds = [
+                models.FieldCondition(key="creator_id", match=models.MatchValue(value=eff_creator_id)),
+                models.FieldCondition(key="file_name", match=models.MatchValue(value=safe_file_name)),
+            ]
+            hits, _ = qdrant_client.scroll(
+                collection_name=COLLECTION_NAME,
+                scroll_filter=models.Filter(must=must_conds),
+                limit=10,
+                with_payload=True,
+            )
+            if hits:
+                if eff_client_id:
+                    preferred = [h for h in hits if (h.payload or {}).get("client_id") == eff_client_id]
+                    matched_payload = (preferred[0] if preferred else hits[0]).payload or {}
+                else:
+                    matched_payload = hits[0].payload or {}
+        except Exception:
+            matched_payload = None
+
+    candidates_paths = []
+    if matched_payload and matched_payload.get("stored_rel_path"):
+        rel_candidate = (RESUMES_DIR / matched_payload["stored_rel_path"]).resolve()
+        if RESUMES_DIR.resolve() in rel_candidate.parents:
+            candidates_paths.append(rel_candidate)
+    if safe_crdir and safe_cdir:
+        candidates_paths.append(RESUMES_DIR / safe_crdir / safe_cdir / safe_file_name)
+    if safe_crdir:
+        candidates_paths.append(RESUMES_DIR / safe_crdir / safe_file_name)
+        candidates_paths.extend(RESUMES_DIR.glob(f"{safe_crdir}/*/{safe_file_name}"))
+    if matched_payload:
+        candidates_paths.append(RESUMES_DIR / safe_file_name)
+
+    for cp in candidates_paths:
+        if cp.is_file():
+            resume_path = cp
+            break
+
+    if not resume_path or not resume_path.exists():
         raise HTTPException(status_code=404, detail=f"Resume file not found: {safe_file_name}")
 
     # Determine media type
@@ -2285,35 +3317,66 @@ async def download_original_resume(file_name: str):
 async def upload_and_ingest_resumes(
     request: Request,
     background_tasks: BackgroundTasks,
-    files: List[UploadFile] = File(...)
+    files: List[UploadFile] = File(...),
+    creatorId: Optional[str] = Form(None),
+    creator_id: Optional[str] = Form(None),
+    clientId: Optional[str] = Form(None),
+    client_id: Optional[str] = Form(None),
+    resumeid: Optional[str] = Form(None),
+    resumeId: Optional[str] = Form(None),
+    resume_id: Optional[str] = Form(None),
+    resumeids: Optional[str] = Form(None),
+    resumeIds: Optional[str] = Form(None),
+    resume_ids: Optional[str] = Form(None),
 ):
     """
     Upload and incrementally ingest 1 or more new resumes (PDF, DOCX, DOC, PNG, JPG, TXT):
-      1. Saves original file into resumes/ directory.
-      2. Parses resume through ATS pipeline into flat_json/.
-      3. Uses sync_resume_to_qdrant() to check identity, run Smart Diff & Merge,
-         and upsert into Qdrant collection 'resumes' (in-place if existing candidate).
-      4. Returns ingested / updated candidate records and live collection stats.
+      1. Requires BOTH creatorId (Admin) and clientId (Recruiter) for strict tracking & Option A isolation.
+      2. Saves original file into resumes/<creator_id>/<client_id>/ directory.
+      3. Parses resume through ATS pipeline into flat_json/.
+      4. Uses sync_resume_to_qdrant() to check identity (scoped to creator_id + client_id), run Smart Diff & Merge,
+         and upsert into Qdrant collection 'resumes'.
+      5. Returns ingested / updated candidate records and live Admin-scoped stats.
     """
     if not qdrant_client:
         raise HTTPException(status_code=503, detail="Vector database not ready")
     if not files:
         raise HTTPException(status_code=400, detail="No files provided")
 
+    eff_creator_id, eff_client_id = resolve_required_upload_tenants(
+        request, creatorId or creator_id, clientId or client_id
+    )
+    scalar_resume_id = resolve_optional_resume_id(request, resumeid, resumeId, resume_id)
+    try:
+        upload_form_data = await request.form()
+    except Exception:
+        upload_form_data = None
+    batch_resume_ids = _extract_batch_resume_ids(
+        request,
+        upload_form_data,
+        len(files),
+        scalar_fallback=scalar_resume_id,
+        explicit_list_fallback=resumeids or resumeIds or resume_ids,
+    )
+    rel_parts = [p for p in (sanitize_client_dir(eff_creator_id), sanitize_client_dir(eff_client_id)) if p]
+
     client_ip = request.client.host if request.client else None
     ingested_resumes = []
     errors = []
 
-    for upload_file in files:
+    for idx, upload_file in enumerate(files):
         if not upload_file.filename:
             continue
 
         filename = Path(upload_file.filename).name
+        item_resume_id = batch_resume_ids[idx] if idx < len(batch_resume_ids) else None
         t_start = time.perf_counter()
 
         try:
-            # 1. Save original file to resumes/ directory
-            dest_file = RESUMES_DIR / filename
+            # 1. Save original file to resumes/<creator_id>/<client_id>/ directory
+            dest_dir = RESUMES_DIR.joinpath(*rel_parts) if rel_parts else RESUMES_DIR
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            dest_file = dest_dir / filename
             content = await upload_file.read()
             with open(dest_file, "wb") as f:
                 f.write(content)
@@ -2325,12 +3388,17 @@ async def upload_and_ingest_resumes(
                 output_dir=str(BASE_DIR / "flat_json"),
                 verbose=False
             )
+            if item_resume_id:
+                flat_record["resume_id"] = item_resume_id
 
-            # 3. Smart Diff, Identity Resolution & In-Place Qdrant Sync
+            # 3. Smart Diff, Identity Resolution (Option A: scoped to creator_id + client_id) & Qdrant Sync
             point_id = sync_resume_to_qdrant(
                 parsed_record=flat_record,
                 filename=filename,
-                file_bytes=content
+                file_bytes=content,
+                client_id=eff_client_id,
+                creator_id=eff_creator_id,
+                resume_id=item_resume_id,
             )
 
             t_total = time.perf_counter() - t_start
@@ -2339,9 +3407,14 @@ async def upload_and_ingest_resumes(
             skills = flat_record.get("skills", []) or []
             desigs = flat_record.get("designation", []) or []
             update_reasons = flat_record.get("update_reasons", [])
+            resolved_resume_id = flat_record.get("resume_id") or item_resume_id
 
             ingested_resumes.append({
                 "id": point_id,
+                "creator_id": eff_creator_id,
+                "client_id": eff_client_id,
+                "resume_id": resolved_resume_id,
+                "resumeid": resolved_resume_id,
                 "name": name,
                 "file_name": filename,
                 "total_experience": exp,
@@ -2367,6 +3440,9 @@ async def upload_and_ingest_resumes(
                 update_reasons=update_reasons,
                 parsing_time_seconds=round(t_total, 2),
                 status="success",
+                client_id=eff_client_id,
+                creator_id=eff_creator_id,
+                resume_id=resolved_resume_id,
             )
 
         except Exception as e:
@@ -2378,17 +3454,19 @@ async def upload_and_ingest_resumes(
                 parsing_time_seconds=round(time.perf_counter() - t_start, 2),
                 status="error",
                 error_detail=str(e),
+                client_id=eff_client_id,
+                creator_id=eff_creator_id,
+                resume_id=item_resume_id,
             )
 
-    # Fetch updated collection stats
-    try:
-        col_info = qdrant_client.get_collection(COLLECTION_NAME)
-        total_count = col_info.points_count
-    except Exception:
-        total_count = len(list((BASE_DIR / "flat_json").glob("*.json")))
+    total_count = get_client_points_count(eff_creator_id, None)
 
     return {
         "success": len(ingested_resumes) > 0,
+        "creator_id": eff_creator_id,
+        "creatorId": eff_creator_id,
+        "client_id": eff_client_id,
+        "clientId": eff_client_id,
         "ingested_count": len(ingested_resumes),
         "total_database_points": total_count,
         "ingested_resumes": ingested_resumes,
@@ -2397,9 +3475,19 @@ async def upload_and_ingest_resumes(
 
 
 @app.get("/api/logs/searches", dependencies=[Depends(verify_admin_log_access)])
-async def get_search_audit_logs(limit: int = 50, offset: int = 0, only_irrelevant: bool = False):
+async def get_search_audit_logs(
+    limit: int = 50,
+    offset: int = 0,
+    only_irrelevant: bool = False,
+    creatorId: Optional[str] = None,
+    creator_id: Optional[str] = None,
+    clientId: Optional[str] = None,
+    client_id: Optional[str] = None,
+):
     """Returns paginated search audit logs for tracking JDs, parsed filters, and matched results."""
-    return audit_logger.list_searches(limit=max(1, min(limit, 200)), offset=max(0, offset), only_irrelevant=only_irrelevant)
+    crid = normalize_client_id(creatorId or creator_id)
+    cid = normalize_client_id(clientId or client_id)
+    return audit_logger.list_searches(limit=max(1, min(limit, 200)), offset=max(0, offset), only_irrelevant=only_irrelevant, client_id=cid, creator_id=crid)
 
 
 @app.get("/api/logs/searches/{search_id}", dependencies=[Depends(verify_admin_log_access)])
@@ -2412,9 +3500,19 @@ async def get_search_audit_detail(search_id: str):
 
 
 @app.get("/api/logs/uploads", dependencies=[Depends(verify_admin_log_access)])
-async def get_upload_audit_logs(limit: int = 50, offset: int = 0, only_errors: bool = False):
+async def get_upload_audit_logs(
+    limit: int = 50,
+    offset: int = 0,
+    only_errors: bool = False,
+    creatorId: Optional[str] = None,
+    creator_id: Optional[str] = None,
+    clientId: Optional[str] = None,
+    client_id: Optional[str] = None,
+):
     """Returns paginated resume upload & parsing audit logs."""
-    return audit_logger.list_uploads(limit=max(1, min(limit, 200)), offset=max(0, offset), only_errors=only_errors)
+    crid = normalize_client_id(creatorId or creator_id)
+    cid = normalize_client_id(clientId or client_id)
+    return audit_logger.list_uploads(limit=max(1, min(limit, 200)), offset=max(0, offset), only_errors=only_errors, client_id=cid, creator_id=crid)
 
 
 if __name__ == "__main__":

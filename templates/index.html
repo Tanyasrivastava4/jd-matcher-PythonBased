@@ -77,12 +77,62 @@
       
       <!-- INPUT PANEL CARD -->
       <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5">
+        <!-- ADMIN (creatorId) & RECRUITER (clientId) ISOLATION BAR -->
+        <div class="p-3 rounded-xl bg-violet-50/70 border border-violet-200 space-y-2.5 text-xs">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label for="creatorIdInput" class="font-bold text-violet-950 flex items-center gap-1.5">
+                <i class="fa-solid fa-building-shield text-violet-600"></i>
+                Admin ID (creatorId)
+              </label>
+              <div class="flex items-center gap-1">
+                <button type="button" id="creatorChip_creator_1" onclick="setCreatorId('creator_1')" class="px-2 py-0.5 rounded-md font-bold bg-violet-600 text-white text-[11px] transition cursor-pointer">creator_1</button>
+                <button type="button" id="creatorChip_creator_2" onclick="setCreatorId('creator_2')" class="px-2 py-0.5 rounded-md font-semibold bg-white border border-violet-200 text-violet-700 hover:bg-violet-100 text-[11px] transition cursor-pointer">creator_2</button>
+              </div>
+            </div>
+            <input type="text" id="creatorIdInput" value="creator_1" oninput="onTenantInputChanged()" placeholder="Enter CRM creatorId (e.g. creator_1)" class="w-full py-1.5 px-2.5 text-xs border border-violet-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-violet-500 font-mono text-slate-800">
+          </div>
+
+          <div class="space-y-1.5 pt-1.5 border-t border-violet-200/70">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <label for="clientIdInput" class="font-bold text-slate-800 flex items-center gap-1.5">
+                <i class="fa-solid fa-user-tie text-indigo-600"></i>
+                Recruiter ID (clientId)
+              </label>
+              <div class="flex items-center gap-1 flex-wrap">
+                <button type="button" id="clientChip__all" onclick="setClientId('')" class="px-1.5 py-0.5 rounded font-semibold bg-white border border-indigo-200 text-indigo-700 text-[10px] transition cursor-pointer">None (Admin Only)</button>
+                <button type="button" id="clientChip_client_1" onclick="setClientId('client_1')" class="px-1.5 py-0.5 rounded font-bold bg-indigo-600 text-white text-[10px] transition cursor-pointer">client_1</button>
+                <button type="button" id="clientChip_client_2" onclick="setClientId('client_2')" class="px-1.5 py-0.5 rounded font-semibold bg-white border border-indigo-200 text-indigo-700 text-[10px] transition cursor-pointer">client_2</button>
+                <button type="button" id="clientChip_client_3" onclick="setClientId('client_3')" class="px-1.5 py-0.5 rounded font-semibold bg-white border border-indigo-200 text-indigo-700 text-[10px] transition cursor-pointer">client_3</button>
+                <button type="button" id="clientChip_client_4" onclick="setClientId('client_4')" class="px-1.5 py-0.5 rounded font-semibold bg-white border border-indigo-200 text-indigo-700 text-[10px] transition cursor-pointer">client_4</button>
+              </div>
+            </div>
+            <input type="text" id="clientIdInput" value="client_1" oninput="onTenantInputChanged()" placeholder="Optional CRM clientId (stored for tracking, no search filtering)" class="w-full py-1.5 px-2.5 text-xs border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-indigo-500 font-mono text-slate-800">
+            <p class="text-[10px] text-slate-500 pt-0.5">
+              Stored for tracking when provided (optional on uploads). <strong>All recruiters under <code>creatorId</code></strong> share access &mdash; no filtering by <code>clientId</code>.
+            </p>
+          </div>
+        </div>
+
+        <!-- MODE SWITCHER: DATABASE SEARCH VS DIRECT JD VS RESUME(S) -->
+        <div class="flex p-1 bg-slate-100 rounded-xl text-xs font-semibold text-slate-600">
+          <button type="button" id="modeBtnDb" onclick="switchMatchMode('db')" class="flex-1 py-2 px-3 rounded-lg bg-white text-indigo-600 shadow-xs transition flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-database"></i>
+            Search Database
+          </button>
+          <button type="button" id="modeBtnDirect" onclick="switchMatchMode('direct')" class="flex-1 py-2 px-3 rounded-lg hover:text-slate-900 transition flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-scale-balanced"></i>
+            Direct JD vs Resume(s)
+          </button>
+        </div>
+
         <div>
           <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
             <i class="fa-solid fa-file-invoice text-indigo-600"></i>
             Job Description (JD)
           </h2>
-          <p class="text-xs text-slate-500 mt-1">Provide requirements to match against all <span id="candidateCountSubtitle">{{ total_resumes or 584 }}</span> parsed candidate profiles.</p>
+          <p id="modeSubtitleDb" class="text-xs text-slate-500 mt-1">Provide requirements to match against all <span id="candidateCountSubtitle">{{ total_resumes or 584 }}</span> parsed candidate profiles.</p>
+          <p id="modeSubtitleDirect" class="hidden text-xs text-slate-500 mt-1">Upload 1 JD and 1 or more resume files below to compute exact % match scores (all scores shown, even &lt;35%).</p>
         </div>
 
         <!-- TABS: TEXT OR FILE UPLOAD -->
@@ -199,7 +249,7 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
 
           <!-- TOP K RESULTS -->
           <div class="grid grid-cols-2 gap-3 text-xs">
-            <div>
+            <div id="limitFieldWrapper">
               <label class="block font-semibold text-slate-700 mb-1">Results Limit:</label>
               <select id="limitSelect" class="w-full p-2 border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-indigo-500 font-medium">
                 <option value="5">Top 5 matches</option>
@@ -208,9 +258,52 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
                 <option value="50">Top 50 matches</option>
               </select>
             </div>
-            <div>
+            <div id="mandatorySkillWrapper">
               <label class="block font-semibold text-slate-700 mb-1">Must-Have Skill (Optional):</label>
               <input type="text" id="mandatorySkillInput" placeholder="e.g. Python, AWS, SAP" class="w-full p-2 border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-indigo-500 text-xs">
+            </div>
+          </div>
+
+          <!-- RESUME FRESHNESS FILTER (CRM ARRIVAL DATE FILTER) -->
+          <div id="freshnessFilterWrapper" class="space-y-2 text-xs">
+            <div class="flex items-center justify-between">
+              <label for="freshnessSelect" class="font-semibold text-slate-700 flex items-center gap-1.5">
+                <i class="fa-regular fa-clock text-teal-600"></i>
+                Resume Freshness (Arrival / Update):
+              </label>
+              <span class="text-[11px] text-slate-400 font-normal">CRM freshness filter</span>
+            </div>
+            <select id="freshnessSelect" onchange="toggleFreshnessCustom()" class="w-full p-2 border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-teal-500 font-medium">
+              <option value="all" selected>All Time (No date limit)</option>
+              <option value="7d">Last 7 Days</option>
+              <option value="1m">Last 1 Month (30 days)</option>
+              <option value="3m">Last 3 Months (90 days)</option>
+              <option value="4m">Last 3–4 Months (120 days)</option>
+              <option value="6m">Last 6 Months (180 days)</option>
+              <option value="1y">Last 1 Year</option>
+              <option value="2y">Last 2 Years</option>
+              <option value="5y">Last 5 Years</option>
+              <option value="10y">Last 10 Years</option>
+              <option value="custom_days">Custom Days...</option>
+              <option value="custom_dates">Custom Date Range...</option>
+            </select>
+
+            <div id="freshnessCustomDaysBox" class="hidden">
+              <div class="flex items-center gap-2">
+                <input type="number" id="freshnessDaysInput" min="1" placeholder="e.g. 45" class="flex-1 p-2 border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-teal-500 text-xs">
+                <span class="text-[11px] text-slate-500 font-medium">days back from today</span>
+              </div>
+            </div>
+
+            <div id="freshnessCustomDatesBox" class="hidden grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Arrived From:</label>
+                <input type="date" id="arrivedAfterInput" class="w-full p-1.5 border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-teal-500 text-xs">
+              </div>
+              <div>
+                <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Arrived Until:</label>
+                <input type="date" id="arrivedBeforeInput" class="w-full p-1.5 border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-teal-500 text-xs">
+              </div>
             </div>
           </div>
 
@@ -329,10 +422,51 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
           </div>
         </div>
 
+        <!-- DIRECT RESUME UPLOAD PANEL (SHOWN IN DIRECT MODE) -->
+        <div id="directResumeSection" class="hidden pt-4 border-t border-slate-200 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+              <i class="fa-solid fa-file-arrow-up text-indigo-600"></i>
+              Upload Resume(s) to Compare
+            </h3>
+            <span id="directResumeCountBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">0 selected</span>
+          </div>
+
+          <div id="directResumeDropZone" class="border-2 border-dashed border-slate-300 hover:border-indigo-400 rounded-xl p-4 text-center cursor-pointer transition bg-slate-50/70 hover:bg-indigo-50/30">
+            <input type="file" id="directResumeInput" multiple accept=".pdf,.docx,.doc,.txt,.png,.jpg,.jpeg" class="hidden">
+            <i class="fa-solid fa-cloud-arrow-up text-2xl text-indigo-500 mb-1.5"></i>
+            <p class="text-xs font-semibold text-slate-700">Click or drag &amp; drop 1 or more resumes here</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Supports PDF, DOCX, DOC, TXT, PNG, JPG</p>
+          </div>
+
+          <div id="directResumeFilesWrapper" class="hidden space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] text-slate-500">
+              <span>Ready to compare:</span>
+              <button type="button" onclick="clearDirectFiles()" class="text-rose-600 hover:text-rose-700 font-semibold cursor-pointer">Clear all</button>
+            </div>
+            <div id="directResumeFilesList" class="space-y-1 max-h-40 overflow-y-auto pr-1"></div>
+          </div>
+
+          <div>
+            <label for="directResumeIdInput" class="block text-[11px] font-semibold text-slate-700 mb-1">
+              CRM Resume ID (<code>resumeid</code> / comma-separated for multiple) <span class="text-slate-400 font-normal">Optional</span>
+            </label>
+            <input type="text" id="directResumeIdInput" placeholder="e.g. res_1001 or res_1001, res_1002" class="w-full py-1.5 px-2.5 text-xs border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-indigo-500 font-mono text-slate-800">
+          </div>
+
+          <label class="flex items-start gap-2 p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-200 cursor-pointer text-xs">
+            <input type="checkbox" id="directSaveToDbCheckbox" checked class="mt-0.5 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500">
+            <div>
+              <span class="font-semibold text-emerald-900 block">Save uploaded resumes to Qdrant if new</span>
+              <span class="text-[10px] text-emerald-700">Automatically checks identity &amp; merges duplicates cleanly in the vector DB.</span>
+            </div>
+          </label>
+        </div>
+
         <!-- MATCH BUTTON -->
         <button id="matchBtn" onclick="executeMatch()" class="w-full py-3.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-bold text-sm shadow-md shadow-indigo-200 transition flex items-center justify-center gap-2">
           <i class="fa-solid fa-magnifying-glass"></i>
-          <span>Match Candidates</span>
+          <span id="matchBtnText">Match Candidates</span>
         </button>
       </div>
 
@@ -350,9 +484,11 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
           <div>
             <div class="flex items-center gap-2 flex-wrap">
               <span id="resultCountText" class="font-bold text-slate-900 text-sm">Found 10 Matching Resumes</span>
+              <span id="clientBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-violet-50 text-violet-700 border-violet-200 inline-flex items-center gap-1 shadow-2xs"></span>
               <span id="roleBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-blue-50 text-blue-700 border-blue-200 inline-flex items-center gap-1 shadow-2xs"></span>
               <span id="demoBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-pink-50 text-pink-700 border-pink-200 inline-flex items-center gap-1 shadow-2xs"></span>
               <span id="expBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-bold border"></span>
+              <span id="freshnessBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-teal-50 text-teal-700 border-teal-200 inline-flex items-center gap-1 shadow-2xs"></span>
               <span id="exclBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-rose-50 text-rose-700 border-rose-200 inline-flex items-center gap-1 shadow-2xs"></span>
             </div>
             <div id="resultTimingText" class="text-slate-500 mt-0.5">Query processed in 28ms (Embedding: 11ms, Search: 5ms)</div>
@@ -469,6 +605,13 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
           <p class="text-xs font-bold text-slate-800">Select or drop 1 or more resumes</p>
           <p class="text-[11px] text-slate-400 mt-1">Supports PDF, DOCX, DOC, Images (PNG, JPG) or TXT</p>
           <input type="file" id="multiResumeInput" multiple accept=".pdf,.docx,.doc,.png,.jpg,.jpeg,.txt" class="hidden" onchange="handleResumeFileSelection(this)">
+        </div>
+
+        <div>
+          <label for="modalResumeIdInput" class="block text-xs font-semibold text-slate-700 mb-1">
+            CRM Resume ID (<code>resumeid</code> / comma-separated for batch) <span class="text-slate-400 font-normal">Optional</span>
+          </label>
+          <input type="text" id="modalResumeIdInput" placeholder="e.g. res_1001 or res_1001, res_1002" class="w-full py-2 px-3 text-xs border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-indigo-500 font-mono text-slate-800">
         </div>
 
         <!-- SELECTED FILES PREVIEW -->
@@ -649,8 +792,331 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
       });
     }
 
+    // Mode Switching (Search Database vs Direct JD vs Resume(s))
+    let currentMatchMode = 'db';
+    let lastMatchModeUsed = 'db';
+    let directSelectedFiles = [];
+
+    function switchMatchMode(mode) {
+      currentMatchMode = mode === 'direct' ? 'direct' : 'db';
+      const isDirect = currentMatchMode === 'direct';
+
+      const btnDb = document.getElementById('modeBtnDb');
+      const btnDirect = document.getElementById('modeBtnDirect');
+      const subDb = document.getElementById('modeSubtitleDb');
+      const subDirect = document.getElementById('modeSubtitleDirect');
+      const directSection = document.getElementById('directResumeSection');
+      const limitWrapper = document.getElementById('limitFieldWrapper');
+      const mandatoryWrapper = document.getElementById('mandatorySkillWrapper');
+      const freshnessWrapper = document.getElementById('freshnessFilterWrapper');
+      const matchBtnText = document.getElementById('matchBtnText');
+
+      if (isDirect) {
+        btnDirect.className = "flex-1 py-2 px-3 rounded-lg bg-white text-indigo-600 shadow-xs transition flex items-center justify-center gap-1.5";
+        btnDb.className = "flex-1 py-2 px-3 rounded-lg hover:text-slate-900 transition flex items-center justify-center gap-1.5";
+        subDb.classList.add('hidden');
+        subDirect.classList.remove('hidden');
+        directSection.classList.remove('hidden');
+        if (limitWrapper) limitWrapper.classList.add('hidden');
+        if (mandatoryWrapper) mandatoryWrapper.classList.add('col-span-2');
+        if (freshnessWrapper) freshnessWrapper.classList.add('hidden');
+        if (matchBtnText) matchBtnText.textContent = "Compare JD vs Resume(s)";
+      } else {
+        btnDb.className = "flex-1 py-2 px-3 rounded-lg bg-white text-indigo-600 shadow-xs transition flex items-center justify-center gap-1.5";
+        btnDirect.className = "flex-1 py-2 px-3 rounded-lg hover:text-slate-900 transition flex items-center justify-center gap-1.5";
+        subDb.classList.remove('hidden');
+        subDirect.classList.add('hidden');
+        directSection.classList.add('hidden');
+        if (limitWrapper) limitWrapper.classList.remove('hidden');
+        if (mandatoryWrapper) mandatoryWrapper.classList.remove('col-span-2');
+        if (freshnessWrapper) freshnessWrapper.classList.remove('hidden');
+        if (matchBtnText) matchBtnText.textContent = "Match Candidates";
+      }
+    }
+
+    function toggleFreshnessCustom() {
+      const sel = document.getElementById('freshnessSelect');
+      const daysBox = document.getElementById('freshnessCustomDaysBox');
+      const datesBox = document.getElementById('freshnessCustomDatesBox');
+      if (!sel || !daysBox || !datesBox) return;
+      daysBox.classList.toggle('hidden', sel.value !== 'custom_days');
+      datesBox.classList.toggle('hidden', sel.value !== 'custom_dates');
+    }
+
+    function formatResumeTimestamp(isoStr) {
+      if (!isoStr) return "";
+      try {
+        const d = new Date(isoStr);
+        if (isNaN(d.getTime())) return isoStr;
+        return d.toLocaleString(undefined, {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit'
+        });
+      } catch (e) {
+        return isoStr;
+      }
+    }
+
+    function getActiveCreatorId() {
+      const el = document.getElementById('creatorIdInput');
+      return el ? el.value.trim() : '';
+    }
+
+    function getActiveClientId() {
+      const el = document.getElementById('clientIdInput');
+      return el ? el.value.trim() : '';
+    }
+
+    function highlightTenantChips() {
+      const crid = getActiveCreatorId();
+      const cid = getActiveClientId();
+      ['creator_1', 'creator_2'].forEach(key => {
+        const btn = document.getElementById(`creatorChip_${key}`);
+        if (!btn) return;
+        if (crid === key) {
+          btn.className = "px-2 py-0.5 rounded-md font-bold bg-violet-600 text-white text-[11px] transition cursor-pointer";
+        } else {
+          btn.className = "px-2 py-0.5 rounded-md font-semibold bg-white border border-violet-200 text-violet-700 hover:bg-violet-100 text-[11px] transition cursor-pointer";
+        }
+      });
+      const allBtn = document.getElementById('clientChip__all');
+      if (allBtn) {
+        allBtn.className = (!cid)
+          ? "px-1.5 py-0.5 rounded font-bold bg-indigo-600 text-white text-[10px] transition cursor-pointer"
+          : "px-1.5 py-0.5 rounded font-semibold bg-white border border-indigo-200 text-indigo-700 text-[10px] transition cursor-pointer";
+      }
+      ['client_1', 'client_2', 'client_3', 'client_4'].forEach(key => {
+        const btn = document.getElementById(`clientChip_${key}`);
+        if (!btn) return;
+        if (cid === key) {
+          btn.className = "px-1.5 py-0.5 rounded font-bold bg-indigo-600 text-white text-[10px] transition cursor-pointer";
+        } else {
+          btn.className = "px-1.5 py-0.5 rounded font-semibold bg-white border border-indigo-200 text-indigo-700 text-[10px] transition cursor-pointer";
+        }
+      });
+    }
+
+    function setCreatorId(crid) {
+      const el = document.getElementById('creatorIdInput');
+      if (el) el.value = crid;
+      if (crid === 'creator_1') {
+        const cEl = document.getElementById('clientIdInput');
+        if (cEl && (cEl.value === 'client_3' || cEl.value === 'client_4')) cEl.value = 'client_1';
+      } else if (crid === 'creator_2') {
+        const cEl = document.getElementById('clientIdInput');
+        if (cEl && (cEl.value === 'client_1' || cEl.value === 'client_2')) cEl.value = 'client_3';
+      }
+      highlightTenantChips();
+      fetchLiveStats();
+    }
+
+    function setClientId(cid) {
+      const el = document.getElementById('clientIdInput');
+      if (el) el.value = cid;
+      highlightTenantChips();
+      fetchLiveStats();
+    }
+
+    let _clientStatsTimer = null;
+    function onTenantInputChanged() {
+      highlightTenantChips();
+      clearTimeout(_clientStatsTimer);
+      _clientStatsTimer = setTimeout(() => fetchLiveStats(), 350);
+    }
+
+    const directResumeDropZone = document.getElementById('directResumeDropZone');
+    const directResumeInput = document.getElementById('directResumeInput');
+
+    if (directResumeDropZone && directResumeInput) {
+      directResumeDropZone.addEventListener('click', () => directResumeInput.click());
+      directResumeDropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        directResumeDropZone.classList.add('border-indigo-500', 'bg-indigo-50/40');
+      });
+      directResumeDropZone.addEventListener('dragleave', () => {
+        directResumeDropZone.classList.remove('border-indigo-500', 'bg-indigo-50/40');
+      });
+      directResumeDropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        directResumeDropZone.classList.remove('border-indigo-500', 'bg-indigo-50/40');
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          addDirectFiles(e.dataTransfer.files);
+        }
+      });
+      directResumeInput.addEventListener('change', () => {
+        if (directResumeInput.files && directResumeInput.files.length > 0) {
+          addDirectFiles(directResumeInput.files);
+          directResumeInput.value = "";
+        }
+      });
+    }
+
+    function addDirectFiles(fileList) {
+      const existingKeys = new Set(directSelectedFiles.map(f => `${f.name}::${f.size}`));
+      for (const file of fileList) {
+        const key = `${file.name}::${file.size}`;
+        if (!existingKeys.has(key)) {
+          directSelectedFiles.push(file);
+          existingKeys.add(key);
+        }
+      }
+      renderDirectFilesList();
+    }
+
+    function removeDirectFile(index) {
+      directSelectedFiles.splice(index, 1);
+      renderDirectFilesList();
+    }
+
+    function clearDirectFiles() {
+      directSelectedFiles = [];
+      if (directResumeInput) directResumeInput.value = "";
+      renderDirectFilesList();
+    }
+
+    function renderDirectFilesList() {
+      const badge = document.getElementById('directResumeCountBadge');
+      const wrapper = document.getElementById('directResumeFilesWrapper');
+      const list = document.getElementById('directResumeFilesList');
+      if (!badge || !wrapper || !list) return;
+
+      badge.textContent = `${directSelectedFiles.length} selected`;
+      if (directSelectedFiles.length === 0) {
+        wrapper.classList.add('hidden');
+        list.innerHTML = "";
+        return;
+      }
+
+      wrapper.classList.remove('hidden');
+      list.innerHTML = directSelectedFiles.map((file, idx) => `
+        <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+          <div class="flex items-center gap-2 min-w-0">
+            <i class="fa-solid fa-file-lines text-indigo-500 shrink-0"></i>
+            <span class="font-medium text-slate-700 truncate">${file.name}</span>
+            <span class="text-[10px] text-slate-400 shrink-0">(${(file.size / 1024).toFixed(1)} KB)</span>
+          </div>
+          <button type="button" onclick="removeDirectFile(${idx})" class="text-slate-400 hover:text-rose-600 ml-2 shrink-0 cursor-pointer" title="Remove file">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      `).join("");
+    }
+
+    async function executeDirectMatch() {
+      const textVal = document.getElementById('jdTextInput').value.trim();
+      const hasJdFile = fileInput.files.length > 0;
+
+      if (!hasJdFile && textVal.length < 15) {
+        alert("Please provide a Job Description (paste text or upload a JD file) first.");
+        return;
+      }
+      if (directSelectedFiles.length === 0) {
+        alert("Please upload at least 1 resume file in 'Upload Resume(s) to Compare'.");
+        return;
+      }
+
+      const matchBtn = document.getElementById('matchBtn');
+      const emptyState = document.getElementById('emptyState');
+      const loadingState = document.getElementById('loadingState');
+      const resultsBanner = document.getElementById('resultsBanner');
+
+      matchBtn.disabled = true;
+      emptyState.classList.add('hidden');
+      loadingState.classList.remove('hidden');
+      resultsBanner.classList.add('hidden');
+
+      const formData = new FormData();
+      if (hasJdFile) {
+        formData.append("jd_file", fileInput.files[0]);
+      } else {
+        formData.append("jd_text", textVal);
+      }
+
+      directSelectedFiles.forEach(file => {
+        formData.append("resume_files", file);
+      });
+
+      const saveCheckbox = document.getElementById('directSaveToDbCheckbox');
+      const saveToDbChecked = !(saveCheckbox && !saveCheckbox.checked);
+      const activeCrid = getActiveCreatorId();
+      const activeCid = getActiveClientId();
+      if (saveToDbChecked) {
+        if (!activeCrid || activeCrid === '__ALL__' || activeCrid.toLowerCase() === 'all') {
+          alert("Please enter a specific Admin ID (creatorId), e.g. creator_1 or creator_2, before saving uploaded resumes to Qdrant.");
+          matchBtn.disabled = false;
+          loadingState.classList.add('hidden');
+          emptyState.classList.remove('hidden');
+          return;
+        }
+      }
+      if (activeCrid) formData.append("creatorId", activeCrid);
+      if (activeCid) formData.append("clientId", activeCid);
+      const directRidEl = document.getElementById('directResumeIdInput');
+      if (directRidEl && directRidEl.value.trim()) {
+        const ridVal = directRidEl.value.trim();
+        if (ridVal.includes(',') || ridVal.startsWith('[')) {
+          formData.append("resumeids", ridVal);
+        } else {
+          formData.append("resumeid", ridVal);
+        }
+      }
+      formData.append("save_to_db", saveToDbChecked ? "true" : "false");
+
+      const targetRole = document.getElementById('targetRoleInput');
+      if (targetRole && targetRole.value.trim()) {
+        formData.append("target_role", targetRole.value.trim());
+      }
+      const expText = document.getElementById('expTextInput');
+      if (expText && expText.value.trim()) {
+        formData.append("experience", expText.value.trim());
+      }
+      const addInfo = document.getElementById('additionalInfoInput');
+      if (addInfo && addInfo.value.trim()) {
+        formData.append("additional_info", addInfo.value.trim());
+      }
+      const exclKw = document.getElementById('excludeKeywordsInput');
+      if (exclKw && exclKw.value.trim()) {
+        formData.append("exclude_keywords", exclKw.value.trim());
+      }
+      const mandSkill = document.getElementById('mandatorySkillInput');
+      if (mandSkill && mandSkill.value.trim()) {
+        formData.append("mandatory_skills", mandSkill.value.trim());
+      }
+      const rerankToggle = document.getElementById('enableRerankToggle');
+      formData.append("enable_rerank", rerankToggle && rerankToggle.checked ? "true" : "false");
+
+      try {
+        const res = await fetch("/api/match-direct", {
+          method: "POST",
+          body: formData
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Direct match failed");
+        }
+        renderResults(data);
+        if (Array.isArray(data.errors) && data.errors.length > 0) {
+          const failedNames = data.errors.map(e => `${e.file_name} (${e.error})`).join(", ");
+          showToast(`Some resumes failed to parse: ${failedNames}`);
+        }
+      } catch (err) {
+        alert(`Error comparing resumes: ${err.message}`);
+        emptyState.classList.remove('hidden');
+      } finally {
+        matchBtn.disabled = false;
+        loadingState.classList.add('hidden');
+      }
+    }
+
     // Execute Match Query
     async function executeMatch() {
+      if (currentMatchMode === 'direct') {
+        return await executeDirectMatch();
+      }
+      lastMatchModeUsed = 'db';
       const textVal = document.getElementById('jdTextInput').value.trim();
       const hasFile = fileInput.files.length > 0;
 
@@ -676,6 +1142,17 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
       resultsBanner.classList.add('hidden');
 
       const formData = new FormData();
+      const activeCrid = getActiveCreatorId();
+      const activeCid = getActiveClientId();
+      if (!activeCrid) {
+        alert("Please enter an Admin ID (creatorId), e.g. creator_1 or creator_2.");
+        matchBtn.disabled = false;
+        loadingState.classList.add('hidden');
+        emptyState.classList.remove('hidden');
+        return;
+      }
+      formData.append("creatorId", activeCrid);
+      if (activeCid) formData.append("clientId", activeCid);
       if (currentTab === 'text' || textVal) {
         formData.append("jd_text", textVal);
       }
@@ -691,6 +1168,24 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
       if (exclVal) formData.append("exclude_keywords", exclVal);
       formData.append("mandatory_skills", document.getElementById('mandatorySkillInput').value.trim());
       formData.append("enable_rerank", document.getElementById('enableRerankToggle').checked);
+
+      const freshnessSel = document.getElementById('freshnessSelect');
+      if (freshnessSel) {
+        const fMode = freshnessSel.value;
+        if (fMode === 'custom_days') {
+          const daysInput = document.getElementById('freshnessDaysInput');
+          if (daysInput && daysInput.value.trim()) {
+            formData.append("freshness_days", daysInput.value.trim());
+          }
+        } else if (fMode === 'custom_dates') {
+          const afterInput = document.getElementById('arrivedAfterInput');
+          const beforeInput = document.getElementById('arrivedBeforeInput');
+          if (afterInput && afterInput.value) formData.append("arrived_after", afterInput.value);
+          if (beforeInput && beforeInput.value) formData.append("arrived_before", beforeInput.value);
+        } else if (fMode && fMode !== 'all') {
+          formData.append("freshness", fMode);
+        }
+      }
 
       // Customizable scoring weights
       const fRole = document.getElementById('filterWeight_role');
@@ -738,10 +1233,18 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
       const expBadge = document.getElementById('expBadge');
       const list = document.getElementById('candidatesList');
 
-      const relevantCandidates = (data.candidates || []).filter(c => c.match_score >= 35 && !(c.score_breakdown && c.score_breakdown.tier === 'Irrelevant Domain'));
+      const isDirectMode = data.match_mode === 'direct_match';
+      lastMatchModeUsed = isDirectMode ? 'direct' : 'db';
+
+      const relevantCandidates = isDirectMode
+        ? (data.candidates || [])
+        : (data.candidates || []).filter(c => c.match_score >= 35 && !(c.score_breakdown && c.score_breakdown.tier === 'Irrelevant Domain'));
 
       if (relevantCandidates.length === 0) {
         countText.innerHTML = `<span class="text-amber-700 font-bold flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation text-amber-500"></i> No Matching Resumes Found</span>`;
+      } else if (isDirectMode) {
+        const syncNote = data.save_to_db ? ' &bull; Synced to Qdrant' : ' &bull; Comparison Only';
+        countText.innerHTML = `<span class="text-indigo-700 font-bold">Direct Match: Evaluated ${relevantCandidates.length} Uploaded Resume${relevantCandidates.length === 1 ? '' : 's'}</span><span class="text-xs text-slate-500 font-medium">${syncNote}</span>`;
       } else {
         countText.textContent = `Found ${relevantCandidates.length} Matching Candidate${relevantCandidates.length === 1 ? '' : 's'}`;
       }
@@ -836,6 +1339,30 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
         }
       }
 
+      // Render Freshness Badge
+      const freshnessBadge = document.getElementById('freshnessBadge');
+      if (freshnessBadge) {
+        if (data.freshness_filter && data.freshness_filter.active) {
+          freshnessBadge.innerHTML = `<i class="fa-regular fa-clock text-[10px]"></i> Freshness: ${escapeHtml(data.freshness_filter.label || 'Active')}`;
+          freshnessBadge.classList.remove('hidden');
+        } else {
+          freshnessBadge.classList.add('hidden');
+        }
+      }
+
+      // Render Admin / Recruiter Tenant Badge
+      const clientBadge = document.getElementById('clientBadge');
+      if (clientBadge) {
+        if (data.creator_id) {
+          const scopeNote = data.match_mode !== 'direct_match' ? ' (All Recruiters)' : '';
+          const logRecruiter = data.client_id ? ` &bull; Recruiter: ${escapeHtml(data.client_id)}` : '';
+          clientBadge.innerHTML = `<i class="fa-solid fa-building-shield text-[10px]"></i> Admin: ${escapeHtml(data.creator_id)}${scopeNote}${logRecruiter}`;
+          clientBadge.classList.remove('hidden');
+        } else {
+          clientBadge.classList.add('hidden');
+        }
+      }
+
       // Save extracted JD state for inspector modal
       lastExtractedJd = {
         filename: data.source_file || "Pasted JD Text",
@@ -883,7 +1410,9 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
         return;
       }
 
-      const relevantCandidates = currentCandidates.filter(c => c.match_score >= 35 && !(c.score_breakdown && c.score_breakdown.tier === 'Irrelevant Domain'));
+      const relevantCandidates = (lastMatchModeUsed === 'direct')
+        ? currentCandidates
+        : currentCandidates.filter(c => c.match_score >= 35 && !(c.score_breakdown && c.score_breakdown.tier === 'Irrelevant Domain'));
 
       if (relevantCandidates.length === 0) {
         list.innerHTML = `
@@ -989,6 +1518,92 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
         `;
       }
 
+      const hasDbId = (c.id !== null && c.id !== undefined);
+      const boostKey = hasDbId ? String(c.id) : (`direct_${c.rank}`);
+      const candidateIdLabel = hasDbId ? `Candidate ID: #${c.id}` : `Direct Comparison #${c.rank}`;
+      const formattedTs = formatResumeTimestamp(c.resume_updated_at || c.resume_arrived_at);
+      const arrivedTitleParts = [];
+      if (c.resume_arrived_at) arrivedTitleParts.push(`First arrived: ${formatResumeTimestamp(c.resume_arrived_at)}`);
+      if (c.resume_updated_at) arrivedTitleParts.push(`Last updated: ${formatResumeTimestamp(c.resume_updated_at)}`);
+      const timestampBadgeHtml = formattedTs
+        ? `<span class="inline-flex items-center gap-1 text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-full" title="${arrivedTitleParts.join(' | ').replace(/"/g, '&quot;')}">
+             <i class="fa-regular fa-clock text-teal-500"></i> Resume: ${formattedTs}
+           </span>`
+        : '';
+
+      let directBadgesHtml = "";
+      if (lastMatchModeUsed === 'direct' && (c.match_score < 35 || (c.score_breakdown && c.score_breakdown.tier === 'Irrelevant Domain'))) {
+        directBadgesHtml += `
+          <span class="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full">
+            <i class="fa-solid fa-circle-exclamation text-rose-500"></i> Irrelevant Domain (&lt;35%)
+          </span>
+        `;
+      }
+      if (c.saved_to_db === true) {
+        directBadgesHtml += `
+          <span class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+            <i class="fa-solid fa-database text-emerald-500"></i> Saved in Qdrant
+          </span>
+        `;
+      } else if (c.saved_to_db === false) {
+        directBadgesHtml += `
+          <span class="inline-flex items-center gap-1 text-[10px] font-bold text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full">
+            Comparison Only
+          </span>
+        `;
+      }
+      if (c.excluded) {
+        const safeReason = (c.exclusion_reason || 'Matched exclude term').replace(/"/g, '&quot;');
+        directBadgesHtml += `
+          <span class="inline-flex items-center gap-1 text-[10px] font-bold text-rose-800 bg-rose-100 border border-rose-300 px-2 py-0.5 rounded-full" title="${safeReason}">
+            <i class="fa-solid fa-ban text-rose-600"></i> ${c.exclusion_reason || 'Excluded Term'}
+          </span>
+        `;
+      }
+      if (Array.isArray(c.missing_mandatory_skills) && c.missing_mandatory_skills.length > 0) {
+        directBadgesHtml += `
+          <span class="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+            <i class="fa-solid fa-triangle-exclamation text-amber-500"></i> Missing: ${c.missing_mandatory_skills.join(', ')}
+          </span>
+        `;
+      }
+
+      let clientTagHtml = "";
+      if (c.creator_id) {
+        clientTagHtml += `<span class="inline-flex items-center gap-1 text-[10px] font-bold text-violet-700 bg-violet-50 border border-violet-200 px-2 py-0.5 rounded-full">
+             <i class="fa-solid fa-building-shield text-violet-500"></i> ${c.creator_id}
+           </span>`;
+      }
+      if (c.client_id) {
+        clientTagHtml += `<span class="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full">
+             <i class="fa-solid fa-user-tie text-indigo-500"></i> ${c.client_id}
+           </span>`;
+      }
+      if (c.resume_id) {
+        clientTagHtml += `<span class="inline-flex items-center gap-1 text-[10px] font-bold text-cyan-800 bg-cyan-50 border border-cyan-200 px-2 py-0.5 rounded-full">
+             <i class="fa-solid fa-fingerprint text-cyan-600"></i> ${escapeHtml(c.resume_id)}
+           </span>`;
+      }
+
+      const effectiveFileCrid = c.creator_id || getActiveCreatorId();
+      const effectiveFileCid = c.client_id || getActiveClientId();
+      const fileQuery = effectiveFileCid
+        ? `creatorId=${encodeURIComponent(effectiveFileCrid)}&clientId=${encodeURIComponent(effectiveFileCid)}`
+        : `creatorId=${encodeURIComponent(effectiveFileCrid)}`;
+      const originalFileHtml = (c.saved_to_db === false)
+        ? `<span class="font-bold text-slate-600 truncate block" title="Comparison Only (not saved to Qdrant)">${c.file_name}</span>`
+        : `<a href="/api/resume/${encodeURIComponent(c.file_name)}?${fileQuery}" target="_blank" class="font-bold text-indigo-600 hover:underline truncate block" title="Download Original File">
+             <i class="fa-solid fa-download text-[10px]"></i> ${c.file_name}
+           </a>`;
+
+      const profileActionHtml = hasDbId
+        ? `<button onclick="viewFullProfile(${c.id})" class="text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-1 transition">
+             View Full Profile Data <i class="fa-solid fa-chevron-right text-[10px]"></i>
+           </button>`
+        : `<button onclick="viewDirectCandidateJson(${c.rank})" class="text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-1 transition">
+             View Parsed JSON <i class="fa-solid fa-chevron-right text-[10px]"></i>
+           </button>`;
+
       card.innerHTML = `
         <div class="flex items-start justify-between gap-3">
           <div>
@@ -1004,6 +1619,9 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
                   <i class="fa-solid fa-circle-question text-amber-500"></i> Demographics Unspecified on CV
                 </span>
               ` : '')}
+              ${timestampBadgeHtml}
+              ${clientTagHtml}
+              ${directBadgesHtml}
             </div>
             <p class="text-xs text-slate-500 font-medium mt-0.5 ml-8">${desigStr}</p>
           </div>
@@ -1055,9 +1673,7 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
           </div>
           <div>
             <span class="text-slate-400 block font-medium">Original File</span>
-            <a href="/api/resume/${encodeURIComponent(c.file_name)}" target="_blank" class="font-bold text-indigo-600 hover:underline truncate block" title="Download Original File">
-              <i class="fa-solid fa-download text-[10px]"></i> ${c.file_name}
-            </a>
+            ${originalFileHtml}
           </div>
         </div>
 
@@ -1083,14 +1699,12 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
         <!-- CARD FOOTER ACTIONS -->
         <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
           <div class="flex items-center gap-2">
-            <span class="text-slate-400">Candidate ID: #${c.id}</span>
-            <button onclick="promptManualBoost(${c.id}, '${(c.name || 'Candidate').replace(/'/g, "\\'")}', ${c.manual_boost || 0})" class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-lg transition cursor-pointer">
+            <span class="text-slate-400">${candidateIdLabel}</span>
+            <button onclick="promptManualBoost('${boostKey}', '${(c.name || 'Candidate').replace(/'/g, "\\'")}', ${c.manual_boost || 0})" class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-lg transition cursor-pointer">
               <i class="fa-solid fa-bolt text-amber-500"></i> ${c.manual_boost > 0 ? `Boosted (+${c.manual_boost}%)` : '+ Add Points'}
             </button>
           </div>
-          <button onclick="viewFullProfile(${c.id})" class="text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-1 transition">
-            View Full Profile Data <i class="fa-solid fa-chevron-right text-[10px]"></i>
-          </button>
+          ${profileActionHtml}
         </div>
       `;
 
@@ -1099,8 +1713,14 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
 
     async function viewFullProfile(id) {
       try {
-        const res = await fetch(`/api/candidate/${id}`);
+        const crid = getActiveCreatorId();
+        const cid = getActiveClientId();
+        const params = new URLSearchParams();
+        if (crid) params.set('creatorId', crid);
+        if (cid) params.set('clientId', cid);
+        const res = await fetch(`/api/candidate/${id}?${params.toString()}`);
         const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Access denied or candidate not found");
         document.getElementById('modalTitle').textContent = `Candidate Profile: ${data.name || 'Candidate #' + id} (${data.file_name})`;
         document.getElementById('modalJsonContent').textContent = JSON.stringify(data, null, 2);
         document.getElementById('jsonModal').classList.remove('hidden');
@@ -1109,12 +1729,23 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
       }
     }
 
+    function viewDirectCandidateJson(rank) {
+      const cand = currentCandidates.find(c => c.rank === rank);
+      if (!cand) return;
+      document.getElementById('modalTitle').textContent = `Direct Comparison Profile: ${cand.name || 'Candidate'} (${cand.file_name})`;
+      document.getElementById('modalJsonContent').textContent = JSON.stringify(cand, null, 2);
+      document.getElementById('jsonModal').classList.remove('hidden');
+    }
+
     function closeModal() {
       document.getElementById('jsonModal').classList.add('hidden');
     }
 
     function promptManualBoost(candidateId, candidateName, currentBoost) {
-      const cand = currentCandidates.find(c => c.id === candidateId);
+      const cand = currentCandidates.find(c => {
+        const key = (c.id !== null && c.id !== undefined) ? String(c.id) : (`direct_${c.rank}`);
+        return key === String(candidateId);
+      });
       if (!cand) return;
 
       const input = prompt(
@@ -1166,10 +1797,26 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
       if (exclInput) exclInput.value = "";
       const exclBadge = document.getElementById('exclBadge');
       if (exclBadge) exclBadge.classList.add('hidden');
+      const freshnessBadge = document.getElementById('freshnessBadge');
+      if (freshnessBadge) freshnessBadge.classList.add('hidden');
+      const clientBadge = document.getElementById('clientBadge');
+      if (clientBadge) clientBadge.classList.add('hidden');
+      const freshnessSel = document.getElementById('freshnessSelect');
+      if (freshnessSel) {
+        freshnessSel.value = 'all';
+        toggleFreshnessCustom();
+      }
+      const fDaysInput = document.getElementById('freshnessDaysInput');
+      if (fDaysInput) fDaysInput.value = '';
+      const fAfterInput = document.getElementById('arrivedAfterInput');
+      if (fAfterInput) fAfterInput.value = '';
+      const fBeforeInput = document.getElementById('arrivedBeforeInput');
+      if (fBeforeInput) fBeforeInput.value = '';
       const inspectBtn = document.getElementById('inspectJdBtn');
       if (inspectBtn) inspectBtn.classList.add('hidden');
       lastExtractedJd = null;
       clearSelectedFile();
+      clearDirectFiles();
     }
 
     const targetInputEl = document.getElementById('targetRoleInput');
@@ -1346,6 +1993,27 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
       btn.disabled = true;
 
       const fd = new FormData();
+      const activeCrid = getActiveCreatorId();
+      const activeCid = getActiveClientId();
+      if (!activeCrid || activeCrid === '__ALL__' || activeCrid.toLowerCase() === 'all') {
+        alert('Please set a specific Admin ID (creatorId) such as creator_1 or creator_2 in the left panel before uploading resumes.');
+        progress.classList.add('hidden');
+        btn.disabled = false;
+        return;
+      }
+      fd.append('creatorId', activeCrid);
+      if (activeCid && activeCid !== '__ALL__' && activeCid.toLowerCase() !== 'all') {
+        fd.append('clientId', activeCid);
+      }
+      const modalRidEl = document.getElementById('modalResumeIdInput');
+      if (modalRidEl && modalRidEl.value.trim()) {
+        const ridVal = modalRidEl.value.trim();
+        if (ridVal.includes(',') || ridVal.startsWith('[')) {
+          fd.append('resumeids', ridVal);
+        } else {
+          fd.append('resumeid', ridVal);
+        }
+      }
       selectedResumeFiles.forEach(f => {
         fd.append('files', f);
       });
@@ -1369,8 +2037,9 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
         resultsList.innerHTML = data.ingested_resumes.map(r => `
           <div class="p-3 bg-emerald-50/60 border border-emerald-200 rounded-xl text-xs space-y-1">
             <div class="flex items-center justify-between">
-              <span class="font-bold text-slate-900 flex items-center gap-2">
+              <span class="font-bold text-slate-900 flex items-center gap-2 flex-wrap">
                 <span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-mono text-[11px]">ID #${r.id}</span>
+                ${r.resume_id ? `<span class="px-2 py-0.5 rounded bg-cyan-100 text-cyan-800 font-mono text-[11px]">CRM: ${escapeHtml(r.resume_id)}</span>` : ''}
                 ${r.name}
               </span>
               <span class="text-[11px] text-emerald-700 font-semibold">${r.total_experience} yrs exp</span>
@@ -1416,7 +2085,13 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
     // Automatically synchronize database points count on page load
     async function fetchLiveStats() {
       try {
-        const res = await fetch('/api/stats');
+        const crid = getActiveCreatorId();
+        const cid = getActiveClientId();
+        const params = new URLSearchParams();
+        if (crid) params.set('creatorId', crid);
+        if (cid) params.set('clientId', cid);
+        const qs = params.toString() ? `?${params.toString()}` : '';
+        const res = await fetch(`/api/stats${qs}`);
         const data = await res.json();
         if (data.points_count !== undefined) {
           updateLiveDatabaseCount(data.points_count);

@@ -1,0 +1,153 @@
+{
+  "id": 0,
+  "file_name": "Govind_Patidar-Data_Analyst-Stonex-1.pdf",
+  "file_md5": "dbd15f05b0148a4eef85a78f4c08f62f",
+  "email": "gpatidarr77@gmail.com",
+  "email_confidence": 0.99,
+  "mobile_number": "9587129633",
+  "mobile_number_confidence": 0.95,
+  "name": "Govind Patidar",
+  "name_confidence": 0.9,
+  "gender": "male",
+  "gender_confidence": 0.88,
+  "dob": "1997-01-01",
+  "dob_confidence": 0.7,
+  "age": 29,
+  "age_confidence": 0.7,
+  "linkedin": "linkedin.com/in/govind-patidar-aa4170226",
+  "linkedin_confidence": 0.99,
+  "summary": "Data Analyst with strong experience in survey data processing, automation, and reporting using Python, SQL, VBA, and Power BI, helping\nimprove efficiency and deliver actionable business insights.",
+  "summary_confidence": null,
+  "EDUCATION": [
+    "1. Bachelor — University of Kota (07/2019 - 07/2021) [conf 0.95, review=False]",
+    "2. 12th — SALP. School (07/2017 - 05/2018) [conf 0.95, review=False]",
+    "3. 10th — AVM School (07/2015 - 04/2016) [conf 0.95, review=False]"
+  ],
+  "EDUCATION_confidence": 0.95,
+  "degree": [
+    "Bachelor",
+    "12th",
+    "10th"
+  ],
+  "company_details": [
+    "EXPERIENCE (5 jobs, 0 early_career entries)",
+    "Total experience: 5.4 years (65 months, 2 overlaps merged)",
+    "1. B3intelligence Data Analyst @ B3intelligence (29/11/2024 - Present) [conf 0.98, review=False]",
+    "2. Jaipur, Rajasthan @ ContecHub Private Limited (10/08/2023 - 30/10/2023) [conf 0.98, review=False]",
+    "3. BYJU,S Senior Associate @ Jaipur (05/10/2021 - 05/01/2023) [conf 0.98, review=False]",
+    "4. B3intelligence Data Analyst @ B3intelligence (29/11/2023 - 29/11/2024) [conf 0.85, review=True]",
+    "5. Certified Data Analyst @ Trainity (Jan 2023 - Aug 2023) [conf 0.98, review=False]"
+  ],
+  "company_details_confidence": 0.95,
+  "work_experience": [
+    {
+      "role": "B3intelligence Data Analyst",
+      "company": "B3intelligence",
+      "start": "29/11/2024",
+      "end": "Present",
+      "responsibilities": [
+        "Expert in VBA & Excel Macros for automating market research workflows, including survey data cleaning, aggregation, reporting, dashboards,",
+        "and bulk data processing—improving efficiency, accuracy, and reducing manual effort. Developed Python-based ETL workflows and automation solutions using Pandas, NumPy, and PySpark for large survey datasets.",
+        "Skilled in SQL Server for complex data extraction, transformation, and analysis of large survey datasets using joins, CTEs, window functions,",
+        "and aggregations. Experienced in database optimization, schema design, and ETL workflows. Built dynamic Power BI dashboards using DAX, Power Query, and data models. Experienced in multi-source integration, Power BI Service",
+        "deployment, Gateway refresh scheduling, and RLS implementation. Built and managed ETL pipelines using Azure Data Factory and Azure Synapse Analytics to process large survey datasets from multiple sources",
+        "into a centralized data warehouse. Used Azure Databricks with PySpark for distributed processing of high-volume datasets.",
+        "Developed end-to-end data pipelines integrating ADF, ADLS."
+      ]
+    },
+    {
+      "role": "Jaipur, Rajasthan",
+      "company": "ContecHub Private Limited",
+      "start": "10/08/2023",
+      "end": "30/10/2023",
+      "responsibilities": [
+        "Expertise in web scraping using libraries like BeautifulSoup and Selenium to collect different competitors data."
+      ]
+    },
+    {
+      "role": "BYJU,S Senior Associate",
+      "company": "Jaipur",
+      "start": "05/10/2021",
+      "end": "05/01/2023",
+      "responsibilities": [
+        "Analyzed sales data in Excel to identify trends, patterns, and key performance indicators (KPIs) related to customer leads.",
+        "Conducted market research to identify potential customers and target segments."
+      ]
+    },
+    {
+      "role": "B3intelligence Data Analyst",
+      "company": "B3intelligence",
+      "start": "29/11/2023",
+      "end": "29/11/2024",
+      "responsibilities": [
+        "Expert in VBA & Excel Macros for automating market research workflows, including survey data cleaning, aggregation, reporting, dashboards,",
+        "and bulk data processing—improving efficiency, accuracy, and reducing manual effort. Developed Python-based ETL workflows and automation solutions using Pandas, NumPy, and PySpark for large survey datasets.",
+        "Skilled in SQL Server for complex data extraction, transformation, and analysis of large survey datasets using joins, CTEs, window functions,",
+        "and aggregations. Experienced in database optimization, schema design, and ETL workflows. Built dynamic Power BI dashboards using DAX, Power Query, and data models. Experienced in multi-source integration, Power BI Service",
+        "deployment, Gateway refresh scheduling, and RLS implementation. Built and managed ETL pipelines using Azure Data Factory and Azure Synapse Analytics to process large survey datasets from multiple sources",
+        "into a centralized data warehouse. Used Azure Databricks with PySpark for distributed processing of high-volume datasets.",
+        "Developed end-to-end data pipelines integrating ADF, ADLS."
+      ]
+    },
+    {
+      "role": "Certified Data Analyst",
+      "company": "Trainity",
+      "start": "Jan 2023",
+      "end": "Aug 2023",
+      "responsibilities": [
+        "LABEL: interests   CONFIDENCE: 0.95   START LINE: 59 ────────────────────────────────────────────────────────────",
+        "Links: https://linkedin.com/in/govind-patidar-aa4170226 ──────────────────────────────────────────────────────────── [Found 8 sections total: ['header', 'summary', 'experience', 'education', 'skills', 'languages', 'certifications', 'interests']]"
+      ]
+    }
+  ],
+  "work_experience_confidence": 0.95,
+  "designation": [
+    "B3intelligence Data Analyst",
+    "BYJU,S Senior Associate",
+    "Certified Data Analyst",
+    "Senior Data Analyst",
+    "Data Analyst"
+  ],
+  "skills": [
+    "Aggregations",
+    "Azure",
+    "Azure Data Factory",
+    "BeautifulSoup",
+    "CTE",
+    "DAX",
+    "Data Cleaning",
+    "Data Pipeline",
+    "Data Warehousing",
+    "Databricks",
+    "ETL",
+    "Joins",
+    "KPI",
+    "Lakehouse Architecture",
+    "MSSQL",
+    "Market Research",
+    "Microsoft Excel",
+    "NumPy",
+    "Pandas",
+    "Power BI",
+    "Power Query",
+    "PySpark",
+    "Python",
+    "Reporting",
+    "Row Level Security",
+    "SQL",
+    "Selenium",
+    "VBA",
+    "Window Functions"
+  ],
+  "skills_confidence": 0.92,
+  "languages": "English, Hindi",
+  "languages_confidence": null,
+  "total_experience": 5.4,
+  "total_experience_confidence": 0.95,
+  "certification": [
+    "1. Jan -  Aug 2023 (2023) [conf 0.75]",
+    "2. Trainity [conf 0.6]"
+  ],
+  "certification_confidence": 0.68,
+  "parsing_time_seconds": 1.31
+}

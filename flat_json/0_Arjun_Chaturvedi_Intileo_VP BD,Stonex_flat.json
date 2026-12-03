@@ -1,0 +1,164 @@
+{
+  "id": 0,
+  "file_name": "Arjun_Chaturvedi_Intileo_VP BD,Stonex.pdf",
+  "file_md5": "34c9ce51662faf203201ed07ea6876c0",
+  "email": "arjun.chaturvedi85@gmail.com",
+  "email_confidence": 0.99,
+  "mobile_number": "+91-9971879333",
+  "mobile_number_confidence": 0.95,
+  "name": "Arjun Chaturvedi",
+  "name_confidence": 0.9,
+  "gender": "male",
+  "gender_confidence": 0.88,
+  "age": 40,
+  "age_confidence": 0.6,
+  "summary": "A results-oriented retail professional with over 20 years of progressive experience in premium and luxury lifestyle\nbrands. Having built a career from the ground up — across store operations, regional management, national\nexpansion, and strategic consulting — the focus has consistently been on building businesses that are commercially\nsound and operationally disciplined. Strong command of both online and offline retail environments, with hands-on\nexpertise in driving topline revenue, protecting margins, and establishing the systems and teams needed for\nsustainable scale. Known for taking ownership of outcomes, bringing structure to growth, and getting the best out of\nthe people and businesses worked with.",
+  "summary_confidence": null,
+  "EDUCATION": [
+    "1. PGDBM — Unknown (2009 - 2011) [conf 0.8, review=False]",
+    "2. BMS — Welingkar Institute of Management (2003 - 2006) [conf 0.95, review=False]"
+  ],
+  "EDUCATION_confidence": 0.88,
+  "degree": [
+    "PGDBM",
+    "BMS"
+  ],
+  "company_details": [
+    "EXPERIENCE (6 jobs, 0 early_career entries)",
+    "Total experience: 19.5 years (234 months, 1 overlaps merged)",
+    "1. Independent Business Consultant @ Retail & Expansion Strategy (Oct 2025 - Present) [conf 0.98, review=False]",
+    "2. General Manager @ Retail & Business Development (Oct 2024 - Jun 2025) [conf 0.98, review=False]",
+    "3. National Expansion Head & GM @ Retail (Mar 2023 - Jun 2024) [conf 0.98, review=False]",
+    "4. Retail Operations Manager @ Premium Fashion (2018 - 2023) [conf 0.98, review=False]",
+    "5. Regional Manager @ North (2011 - 2018) [conf 0.98, review=False]",
+    "6. Delivered consistent, high-standard in-flight customer service across domestic and international routes, serving a @ Cabin Crew (2006 - 2010) [conf 0.98, review=False]"
+  ],
+  "company_details_confidence": 0.98,
+  "work_experience": [
+    {
+      "role": "Independent Business Consultant",
+      "company": "Retail & Expansion Strategy",
+      "start": "Oct 2025",
+      "end": "Present",
+      "responsibilities": [
+        "Engaged as a strategic and operational advisor to premium lifestyle brands at varying stages of growth, with a particular focus on building the commercial and organisational foundations needed for scalable expansion.",
+        "Developed detailed business plans and product-to-market roadmaps for a premium wellness brand (MyMatsya), covering competitive positioning, distribution strategy, and a phased D2C growth plan.",
+        "Designed a comprehensive sales management framework for a premium interiors and home décor brand (Mantra One & Mira Living) to support aggressive growth targets — including sales team structure, KPI architecture, and performance review cadence.",
+        "Architected end-to-end SOPs for sales operations and inventory management, resulting in a meaningful reduction in operational costs and a measurable improvement in stock visibility.",
+        "Formulated go-to-market and distribution strategies for domestic footprint expansion into previously untapped regions, including channel identification, partner onboarding, and launch support.",
+        "Developed franchise and market entry models tailored for Tier 2 and Tier 3 cities, enabling asset-light expansion with lower capital requirements and replicable operating standards.",
+        "Established D2C revenue infrastructure through integrated online sales and digital marketing strategies, creating incremental revenue streams alongside existing offline channels.",
+        "Led recruitment, structured training, and performance management programmes to build sales and operations teams aligned with brand positioning and commercial targets."
+      ]
+    },
+    {
+      "role": "General Manager",
+      "company": "Retail & Business Development",
+      "start": "Oct 2024",
+      "end": "Jun 2025",
+      "responsibilities": [
+        "Led domestic retail expansion and brand development for a premium furniture label, with ownership across franchise development, company-owned operations, and D2C growth.",
+        "Formulated and drove execution of a national expansion roadmap through a hybrid model of company-owned outlets and franchise partnerships, balancing capital efficiency with brand integrity.",
+        "Co-led merchandising and inventory planning functions to align product assortment with regional consumer preferences — a critical lever for managing high-value furniture inventory profitably.",
+        "Built and managed cross-functional teams across sales and HR, ensuring talent pipelines were aligned with the pace and demands of expansion.",
+        "Established operational frameworks and vendor partnerships that enabled scalable growth while protecting margins and sustaining service quality."
+      ]
+    },
+    {
+      "role": "National Expansion Head & GM",
+      "company": "Retail",
+      "start": "Mar 2023",
+      "end": "Jun 2024",
+      "responsibilities": [
+        "Held full ownership of national business development and retail operations for one of India’s most respected premium brands, with P&L responsibility across the store network and a direct mandate to grow the brand’s physical presence in key markets.",
+        "Successfully identified, negotiated, and signed 5 new premium retail locations within 12 months — spanning Mumbai, Delhi, Raipur, Kolkata, and Pune — directly contributing to national market share growth.",
+        "Managed end-to-end retail operations with accountability for P&L performance, project execution, recruitment, and customer experience delivery.",
+        "Applied rigorous location strategy and build-out cost controls to improve store-level economics and accelerate return on investment for new openings.",
+        "Established and embedded a ‘White Glove’ service culture across EBOs and partner outlets, driving measurable improvements in customer satisfaction and repeat clientele.",
+        "Standardised operations through comprehensive SOPs rolled out across the entire retail network, ensuring brand consistency and reducing operational variability."
+      ]
+    },
+    {
+      "role": "Retail Operations Manager",
+      "company": "Premium Fashion",
+      "start": "2018",
+      "end": "2023",
+      "responsibilities": [
+        "a multi-city, multi-format store network and driving consistent commercial performance in a competitive premium fashion segment.",
+        "Delivered end-to-end retail operations across 20 stores and shop-in-shops across 14 cities — spanning EBO, MBO, and online formats — with direct accountability for sales performance, visual merchandising, inventory health, and team output.",
+        "Represented the India business at global buying sessions in the USA and Milan, contributing to seasonal product selection, trend analysis, and strategic reviews with international brand leadership.",
+        "Conceptualised and scaled the ‘Home Shopping’ revenue model, generating the equivalent of a full store’s revenue at below 50% of the operating cost — subsequently adopted as a company-wide strategy.",
+        "Drove data-led retail performance improvement — consistently achieving and exceeding sales targets through disciplined inventory management, sell-through optimisation, and customer engagement programmes.",
+        "Built and mentored retail teams across the country, establishing service and operational benchmarks that consistently elevated brand standing in the luxury fashion segment."
+      ]
+    },
+    {
+      "role": "Regional Manager",
+      "company": "North",
+      "start": "2011",
+      "end": "2018",
+      "responsibilities": [
+        "Managed P&L and commercial performance for a portfolio of ultra-premium and luxury fashion brands across the North region over seven years — building a strong foundation in high-ticket retail, multi-brand management, and international brand stewardship.",
+        "Drove consistent revenue growth and market leadership across the regional portfolio, with accountability for store P&Ls, area manager performance, and key customer relationships.",
+        "Conceptualised and launched multiple flagship stores in marquee luxury retail destinations including DLF Emporio, Vasant Kunj, demonstrating expertise in luxury store formats and premium real estate strategy.",
+        "Travelled to the USA and Milan for seasonal buying, product curation, and strategic business reviews — bringing global brand perspectives and market intelligence back to the India operations.",
+        "Piloted the ‘Home Shopping’ concept as an alternate revenue model — generating store-equivalent revenue at 50% lower overhead — which was subsequently adopted across the broader retail portfolio.",
+        "Applied RFM (Recency, Frequency, Monetary) analysis to manage high-net-worth client retention and maximise lifetime value across premium brand touchpoints.",
+        "Led and developed area and store managers through structured coaching programmes, building a strong regional team culture rooted in service excellence and commercial accountability."
+      ]
+    },
+    {
+      "role": "Delivered consistent, high-standard in-flight customer service across domestic and international routes, serving a",
+      "company": "Cabin Crew",
+      "start": "2006",
+      "end": "2010",
+      "responsibilities": [
+        "Delivered consistent, high-standard in-flight customer service across domestic and international routes, serving a diverse and high-expectation clientele.",
+        "This early career experience provided the foundational grounding in service excellence, interpersonal communication, and composure under pressure that has since informed a customer-first leadership philosophy throughout a retail career."
+      ]
+    }
+  ],
+  "work_experience_confidence": 0.98,
+  "designation": [
+    "Independent Business Consultant",
+    "General Manager",
+    "National Expansion Head & GM",
+    "Retail Operations Manager",
+    "Regional Manager",
+    "Delivered consistent, high-standard in-flight customer service across domestic and international routes, serving a",
+    "Consultant"
+  ],
+  "skills": [
+    "Brand Management",
+    "Brand Positioning",
+    "Business Development",
+    "Business Strategy",
+    "CSAT",
+    "Communication",
+    "Cross-functional Collaboration",
+    "Customer Experience",
+    "Customer Service",
+    "Digital Marketing",
+    "Inventory Management",
+    "JET",
+    "KPI",
+    "Leadership",
+    "Market Research",
+    "Merchandising",
+    "Onboarding",
+    "Performance Management",
+    "Product Marketing",
+    "Project Management",
+    "Recruitment",
+    "Retail Management",
+    "Revenue Generation",
+    "SOP",
+    "Trend Analysis",
+    "Trend Forecasting",
+    "Tutoring"
+  ],
+  "skills_confidence": 0.92,
+  "total_experience": 19.5,
+  "total_experience_confidence": 0.98,
+  "parsing_time_seconds": 2.17
+}

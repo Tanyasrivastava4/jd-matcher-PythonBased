@@ -85,12 +85,31 @@ class AuditLogger:
                     embed_time_ms REAL,
                     search_time_ms REAL,
                     rerank_time_ms REAL,
-                    error_detail TEXT
+                    error_detail TEXT,
+                    match_mode TEXT DEFAULT 'db_search',
+                    freshness_filter_json TEXT,
+                    client_id TEXT,
+                    creator_id TEXT
                 );
                 """
             )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(search_logs)").fetchall()}
+            if "match_mode" not in cols:
+                conn.execute("ALTER TABLE search_logs ADD COLUMN match_mode TEXT DEFAULT 'db_search';")
+            if "freshness_filter_json" not in cols:
+                conn.execute("ALTER TABLE search_logs ADD COLUMN freshness_filter_json TEXT;")
+            if "client_id" not in cols:
+                conn.execute("ALTER TABLE search_logs ADD COLUMN client_id TEXT;")
+            if "creator_id" not in cols:
+                conn.execute("ALTER TABLE search_logs ADD COLUMN creator_id TEXT;")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_search_logs_created_at ON search_logs (created_at DESC);"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_search_logs_client_id ON search_logs (client_id, created_at DESC);"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_search_logs_creator_id ON search_logs (creator_id, created_at DESC);"
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_search_logs_irrelevant ON search_logs (all_irrelevant, created_at DESC);"
@@ -112,12 +131,25 @@ class AuditLogger:
                     update_reasons_json TEXT,
                     parsing_time_seconds REAL,
                     status TEXT NOT NULL,
-                    error_detail TEXT
+                    error_detail TEXT,
+                    client_id TEXT,
+                    creator_id TEXT,
+                    resume_id TEXT
                 );
                 """
             )
+            u_cols = {r[1] for r in conn.execute("PRAGMA table_info(resume_upload_logs)").fetchall()}
+            if "client_id" not in u_cols:
+                conn.execute("ALTER TABLE resume_upload_logs ADD COLUMN client_id TEXT;")
+            if "creator_id" not in u_cols:
+                conn.execute("ALTER TABLE resume_upload_logs ADD COLUMN creator_id TEXT;")
+            if "resume_id" not in u_cols:
+                conn.execute("ALTER TABLE resume_upload_logs ADD COLUMN resume_id TEXT;")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_resume_upload_created_at ON resume_upload_logs (created_at DESC);"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_resume_upload_resume_id ON resume_upload_logs (resume_id, created_at DESC);"
             )
             conn.commit()
 
@@ -167,6 +199,10 @@ class AuditLogger:
         search_time_ms: float = 0.0,
         rerank_time_ms: float = 0.0,
         error_detail: Optional[str] = None,
+        match_mode: str = "db_search",
+        freshness_filter: Optional[Dict[str, Any]] = None,
+        client_id: Optional[str] = None,
+        creator_id: Optional[str] = None,
     ) -> str:
         sid = search_id or str(uuid.uuid4())
         created_at = datetime.now(timezone.utc).isoformat()
@@ -185,6 +221,7 @@ class AuditLogger:
             {
                 "rank": c.get("rank"),
                 "id": c.get("id"),
+                "resume_id": c.get("resume_id"),
                 "name": c.get("name"),
                 "file_name": c.get("file_name"),
                 "total_experience": c.get("total_experience"),
@@ -211,8 +248,8 @@ class AuditLogger:
                     exclusions_json, jd_qualifications_json,
                     total_matches, relevant_matches, all_irrelevant,
                     candidates_json, total_time_ms, embed_time_ms,
-                    search_time_ms, rerank_time_ms, error_detail
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    search_time_ms, rerank_time_ms, error_detail, match_mode, freshness_filter_json, client_id, creator_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     sid,
@@ -245,6 +282,10 @@ class AuditLogger:
                     search_time_ms,
                     rerank_time_ms,
                     error_detail,
+                    match_mode,
+                    json.dumps(freshness_filter) if freshness_filter is not None else None,
+                    client_id,
+                    creator_id,
                 ),
             )
             conn.commit()
@@ -266,6 +307,9 @@ class AuditLogger:
         parsing_time_seconds: Optional[float] = None,
         status: str = "success",
         error_detail: Optional[str] = None,
+        client_id: Optional[str] = None,
+        creator_id: Optional[str] = None,
+        resume_id: Optional[str] = None,
     ) -> str:
         uid = str(uuid.uuid4())
         created_at = datetime.now(timezone.utc).isoformat()
@@ -275,8 +319,8 @@ class AuditLogger:
                 INSERT INTO resume_upload_logs (
                     upload_id, created_at, client_ip, file_name, point_id, resolved_name,
                     total_experience, designations_json, skills_count, email, mobile_number,
-                    update_reasons_json, parsing_time_seconds, status, error_detail
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    update_reasons_json, parsing_time_seconds, status, error_detail, client_id, creator_id, resume_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     uid,
@@ -294,18 +338,37 @@ class AuditLogger:
                     parsing_time_seconds,
                     status,
                     error_detail,
+                    client_id,
+                    creator_id,
+                    resume_id,
                 ),
             )
             conn.commit()
         return uid
 
     def list_searches(
-        self, limit: int = 50, offset: int = 0, only_irrelevant: bool = False
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        only_irrelevant: bool = False,
+        client_id: Optional[str] = None,
+        creator_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        where_clause = "WHERE all_irrelevant = 1" if only_irrelevant else ""
+        clauses = []
+        params: List[Any] = []
+        if only_irrelevant:
+            clauses.append("all_irrelevant = 1")
+        if client_id:
+            clauses.append("client_id = ?")
+            params.append(client_id)
+        if creator_id:
+            clauses.append("creator_id = ?")
+            params.append(creator_id)
+        where_clause = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         with self._connect() as conn:
             total = conn.execute(
-                f"SELECT COUNT(*) FROM search_logs {where_clause}"
+                f"SELECT COUNT(*) FROM search_logs {where_clause}",
+                params,
             ).fetchone()[0]
             rows = conn.execute(
                 f"""
@@ -315,13 +378,14 @@ class AuditLogger:
                        exclude_keywords_input, mandatory_skills_input,
                        experience_filter_json, demographics_filter_json,
                        exclusions_json, total_matches, relevant_matches, all_irrelevant,
-                       candidates_json, total_time_ms, error_detail
+                       candidates_json, total_time_ms, error_detail, match_mode,
+                       freshness_filter_json, client_id, creator_id
                 FROM search_logs
                 {where_clause}
                 ORDER BY created_at DESC
                 LIMIT ? OFFSET ?
                 """,
-                (limit, offset),
+                params + [limit, offset],
             ).fetchall()
 
         items = []
@@ -354,6 +418,7 @@ class AuditLogger:
                         {
                             "rank": c.get("rank"),
                             "id": c.get("id"),
+                            "resume_id": c.get("resume_id"),
                             "name": c.get("name"),
                             "match_score": c.get("match_score"),
                             "total_experience": c.get("total_experience"),
@@ -363,6 +428,10 @@ class AuditLogger:
                     ],
                     "total_time_ms": r["total_time_ms"],
                     "error_detail": r["error_detail"],
+                    "match_mode": r["match_mode"] or "db_search",
+                    "freshness_filter": json.loads(r["freshness_filter_json"]) if r["freshness_filter_json"] else None,
+                    "client_id": r["client_id"],
+                    "creator_id": r["creator_id"],
                 }
             )
         return {"total": total, "limit": limit, "offset": offset, "searches": items}
@@ -409,15 +478,39 @@ class AuditLogger:
                 "rerank_time_ms": r["rerank_time_ms"],
             },
             "error_detail": r["error_detail"],
+            "match_mode": r["match_mode"] or "db_search",
+            "freshness_filter": json.loads(r["freshness_filter_json"]) if r["freshness_filter_json"] else None,
+            "client_id": r["client_id"],
+            "creator_id": r["creator_id"],
         }
 
     def list_uploads(
-        self, limit: int = 50, offset: int = 0, only_errors: bool = False
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        only_errors: bool = False,
+        client_id: Optional[str] = None,
+        creator_id: Optional[str] = None,
+        resume_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        where_clause = "WHERE status = 'error'" if only_errors else ""
+        clauses = []
+        params: List[Any] = []
+        if only_errors:
+            clauses.append("status = 'error'")
+        if client_id:
+            clauses.append("client_id = ?")
+            params.append(client_id)
+        if creator_id:
+            clauses.append("creator_id = ?")
+            params.append(creator_id)
+        if resume_id:
+            clauses.append("resume_id = ?")
+            params.append(resume_id)
+        where_clause = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         with self._connect() as conn:
             total = conn.execute(
-                f"SELECT COUNT(*) FROM resume_upload_logs {where_clause}"
+                f"SELECT COUNT(*) FROM resume_upload_logs {where_clause}",
+                params,
             ).fetchone()[0]
             rows = conn.execute(
                 f"""
@@ -426,7 +519,7 @@ class AuditLogger:
                 ORDER BY created_at DESC
                 LIMIT ? OFFSET ?
                 """,
-                (limit, offset),
+                params + [limit, offset],
             ).fetchall()
 
         return {
@@ -438,6 +531,9 @@ class AuditLogger:
                     "upload_id": r["upload_id"],
                     "created_at": r["created_at"],
                     "client_ip": r["client_ip"],
+                    "creator_id": r["creator_id"],
+                    "client_id": r["client_id"],
+                    "resume_id": r["resume_id"],
                     "file_name": r["file_name"],
                     "point_id": r["point_id"],
                     "resolved_name": r["resolved_name"],
