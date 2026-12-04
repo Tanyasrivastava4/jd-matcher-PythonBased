@@ -16,6 +16,7 @@ import math
 import uuid
 import secrets
 import tempfile
+import httpx
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional, List, Tuple, Dict, Any, Set
@@ -40,7 +41,6 @@ load_dotenv(override=True)
 sys.path.insert(0, "/home/intileo/Desktop/python-based-parser/ats_parser")
 from run_pipeline import process_resume
 from qdrant_sync import (
-    sync_resume_to_qdrant,
     build_candidate_search_text,
     ensure_creator_id_index,
     normalize_client_id,
@@ -678,9 +678,73 @@ def get_client_points_count(creator_id: Optional[str] = None, client_id: Optiona
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", 8000))
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
+ATS_PARSER_URL = os.getenv("ATS_PARSER_URL", "http://localhost:8000").rstrip("/")
 COLLECTION_NAME = os.getenv("COLLECTION_NAME", "resumes")
 EMBED_MODEL_NAME = os.getenv("EMBED_MODEL_NAME", "jinaai/jina-embeddings-v2-small-en")
 RERANK_MODEL_NAME = os.getenv("RERANK_MODEL_NAME", "ms-marco-TinyBERT-L-2-v2")
+
+
+async def _delegate_resumes_to_ats_parser(
+    file_entries: List[Tuple[str, bytes, Optional[str]]],
+    creator_id: str,
+    client_id: Optional[str] = None,
+    resume_ids: Optional[List[Optional[str]]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Option A Single-Writer Delegation: forwards Qdrant resume ingestion exclusively to
+    ats_parser (/api/v1/parse-batch) so only one service allocates Point IDs and writes to Qdrant.
+    """
+    multipart_files = [
+        ("files", (fname, content, ctype or "application/octet-stream"))
+        for fname, content, ctype in file_entries
+    ]
+    form_data: Dict[str, Any] = {"creatorId": creator_id}
+    if client_id:
+        form_data["clientId"] = client_id
+    if resume_ids and any(r is not None for r in resume_ids):
+        form_data["resumeids"] = json.dumps([r if r else "" for r in resume_ids])
+
+    target_url = f"{ATS_PARSER_URL}/api/v1/parse-batch"
+    try:
+        async with httpx.AsyncClient(timeout=180.0) as client:
+            resp = await client.post(
+                target_url,
+                params={"wait": "true", "duplicate_policy": "smart_sync"},
+                files=multipart_files,
+                data=form_data,
+            )
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Option A single-writer mode is active: ats_parser service is not reachable at {ATS_PARSER_URL}. "
+                f"Start ats_parser or upload resumes directly to {ATS_PARSER_URL}/api/v1/parse-resume or /api/v1/parse-batch. ({exc})"
+            ),
+        )
+
+    if resp.status_code >= 400:
+        detail = resp.text
+        try:
+            detail = resp.json().get("detail", detail)
+        except Exception:
+            pass
+        raise HTTPException(status_code=resp.status_code, detail=detail)
+
+    data = resp.json()
+    raw_cands = data.get("candidates") or []
+    by_name: Dict[str, List[Dict[str, Any]]] = {}
+    for c in raw_cands:
+        key = str(c.get("source_file") or c.get("file_name") or "")
+        by_name.setdefault(key, []).append(c)
+
+    ordered: List[Dict[str, Any]] = []
+    for fname, _, _ in file_entries:
+        bucket = by_name.get(fname)
+        if bucket:
+            ordered.append(bucket.pop(0))
+        else:
+            ordered.append({"source_file": fname, "batch_status": "failed", "error": "Missing candidate result from ats_parser"})
+    return ordered
 
 # Generic soft skills & buzzwords excluded from technical scoring and matched-skill highlights
 GENERIC_SOFT_SKILLS = {
@@ -2685,7 +2749,7 @@ async def match_jd_direct(
     mandatory_skills: Optional[str] = Form(None),
     exclude_keywords: Optional[str] = Form(None),
     enable_rerank: Optional[bool] = Form(True),
-    save_to_db: Optional[bool] = Form(True),
+    save_to_db: Optional[bool] = Form(False),
     creatorId: Optional[str] = Form(None),
     creator_id: Optional[str] = Form(None),
     clientId: Optional[str] = Form(None),
@@ -2700,7 +2764,8 @@ async def match_jd_direct(
     """
     Direct 1-to-1 or 1-to-N comparison: matches one Job Description (text or file)
     directly against one or more uploaded resume files without searching the entire DB.
-    When save_to_db=True (default), parsed resumes are also synced into Qdrant if new.
+    Option A default: save_to_db=False (compare-only in RAM). When save_to_db=True is explicitly
+    requested, resume ingestion is delegated to ats_parser (/api/v1/parse-batch) so only one service writes to Qdrant.
     Always returns exact percentage scores for every uploaded resume, including < 35% scores.
     """
     t_start = time.perf_counter()
@@ -2714,7 +2779,7 @@ async def match_jd_direct(
     if not uploaded_resumes:
         raise HTTPException(status_code=400, detail="Please upload at least one resume file to compare.")
 
-    eff_save_to_db = True if save_to_db is None else bool(save_to_db)
+    eff_save_to_db = bool(save_to_db) if save_to_db is not None else False
     raw_crid = creatorId or creator_id
     raw_cid = clientId or client_id
     if eff_save_to_db:
@@ -2823,57 +2888,62 @@ async def match_jd_direct(
     jd_norm = float(np.linalg.norm(jd_vec))
     t_embed = time.perf_counter() - t_embed_start
 
-    # Parse (and optionally persist to Qdrant) every uploaded resume
+    # Parse (and optionally delegate Qdrant persistence to ats_parser) every uploaded resume
     t_parse_start = time.perf_counter()
     processed_items = []
     parse_errors = []
 
-    for idx, upload_file in enumerate(uploaded_resumes):
-        safe_filename = Path(upload_file.filename).name
-        item_resume_id = batch_resume_ids[idx] if idx < len(batch_resume_ids) else None
-        t_file_start = time.perf_counter()
-        try:
+    if eff_save_to_db:
+        staged_entries: List[Tuple[int, str, Optional[str], bytes, Optional[str]]] = []
+        for idx, upload_file in enumerate(uploaded_resumes):
+            safe_filename = Path(upload_file.filename).name
+            item_resume_id = batch_resume_ids[idx] if idx < len(batch_resume_ids) else None
             content = await upload_file.read()
             if not content:
-                raise ValueError("Uploaded file is empty")
-
-            point_id = None
-            saved_flag = False
-            update_reasons = []
-            payload = None
-            res_vec = None
-
-            if eff_save_to_db:
-                rel_parts = [p for p in (sanitize_client_dir(eff_creator_id), sanitize_client_dir(eff_client_id)) if p]
-                dest_dir = RESUMES_DIR.joinpath(*rel_parts) if rel_parts else RESUMES_DIR
-                dest_dir.mkdir(parents=True, exist_ok=True)
-                dest_file = dest_dir / safe_filename
-                with open(dest_file, "wb") as f:
-                    f.write(content)
-
-                flat_record = process_resume(
-                    file_path=str(dest_file),
-                    resume_id=0,
-                    output_dir=str(BASE_DIR / "flat_json"),
-                    verbose=False
+                parse_errors.append({"file_name": safe_filename, "error": "Uploaded file is empty"})
+                background_tasks.add_task(
+                    audit_logger.log_resume_upload,
+                    client_ip=client_ip,
+                    file_name=safe_filename,
+                    parsing_time_seconds=0.0,
+                    status="error",
+                    error_detail="Uploaded file is empty",
+                    client_id=eff_client_id,
+                    creator_id=eff_creator_id,
+                    resume_id=item_resume_id,
                 )
-                if not flat_record or not isinstance(flat_record, dict):
-                    raise ValueError("ATS parser returned empty record")
-                if item_resume_id:
-                    flat_record["resume_id"] = item_resume_id
+                continue
+            staged_entries.append((idx, safe_filename, item_resume_id, content, upload_file.content_type))
 
-                if qdrant_client:
-                    point_id = sync_resume_to_qdrant(
-                        parsed_record=flat_record,
-                        filename=safe_filename,
-                        file_bytes=content,
+        if staged_entries:
+            delegated_results = await _delegate_resumes_to_ats_parser(
+                [(fn, b, ct) for _, fn, _, b, ct in staged_entries],
+                creator_id=eff_creator_id,
+                client_id=eff_client_id,
+                resume_ids=[rid for _, _, rid, _, _ in staged_entries],
+            )
+            for (idx, safe_filename, item_resume_id, _, _), flat_record in zip(staged_entries, delegated_results):
+                if flat_record.get("batch_status") == "failed":
+                    err_msg = flat_record.get("error") or "ats_parser failed to parse resume"
+                    parse_errors.append({"file_name": safe_filename, "error": err_msg})
+                    background_tasks.add_task(
+                        audit_logger.log_resume_upload,
+                        client_ip=client_ip,
+                        file_name=safe_filename,
+                        parsing_time_seconds=0.0,
+                        status="error",
+                        error_detail=err_msg,
                         client_id=eff_client_id,
                         creator_id=eff_creator_id,
                         resume_id=item_resume_id,
                     )
-                    saved_flag = point_id is not None
+                    continue
 
+                point_id = flat_record.get("id") if isinstance(flat_record.get("id"), int) else None
+                saved_flag = point_id is not None
                 update_reasons = flat_record.get("update_reasons", []) or []
+                payload = None
+                res_vec = None
 
                 if qdrant_client and point_id is not None:
                     try:
@@ -2898,10 +2968,14 @@ async def match_jd_direct(
                 if payload is None:
                     payload = dict(flat_record)
                     payload.setdefault("file_name", safe_filename)
+                if eff_creator_id and not payload.get("creator_id"):
+                    payload["creator_id"] = eff_creator_id
+                if eff_client_id and not payload.get("client_id"):
+                    payload["client_id"] = eff_client_id
                 if item_resume_id and not payload.get("resume_id"):
                     payload["resume_id"] = item_resume_id
 
-                parse_sec = round(time.perf_counter() - t_file_start, 2)
+                parse_sec = round(float(flat_record.get("parsing_time_seconds") or 0.0), 2)
                 resolved_name = resolve_candidate_display_name(
                     payload.get("name"),
                     safe_filename,
@@ -2926,7 +3000,34 @@ async def match_jd_direct(
                     creator_id=eff_creator_id,
                     resume_id=payload.get("resume_id"),
                 )
-            else:
+
+                if res_vec is None:
+                    cand_text = build_candidate_search_text(payload) or safe_filename
+                    res_vec = np.array(list(embed_model.embed([cand_text]))[0], dtype=np.float32)
+
+                res_norm = float(np.linalg.norm(res_vec))
+                raw_cosine = float(np.dot(jd_vec, res_vec) / (jd_norm * res_norm)) if (jd_norm > 0 and res_norm > 0) else 0.0
+
+                processed_items.append({
+                    "temp_idx": idx,
+                    "point_id": point_id,
+                    "file_name": safe_filename,
+                    "payload": payload,
+                    "raw_cosine": raw_cosine,
+                    "saved_to_db": saved_flag,
+                    "update_reasons": update_reasons,
+                    "parsing_time_seconds": parse_sec,
+                })
+    else:
+        for idx, upload_file in enumerate(uploaded_resumes):
+            safe_filename = Path(upload_file.filename).name
+            item_resume_id = batch_resume_ids[idx] if idx < len(batch_resume_ids) else None
+            t_file_start = time.perf_counter()
+            try:
+                content = await upload_file.read()
+                if not content:
+                    raise ValueError("Uploaded file is empty")
+
                 with tempfile.TemporaryDirectory() as tmp_dir:
                     tmp_path = Path(tmp_dir) / safe_filename
                     with open(tmp_path, "wb") as f:
@@ -2949,39 +3050,25 @@ async def match_jd_direct(
                     payload["resume_id"] = item_resume_id
                 parse_sec = round(time.perf_counter() - t_file_start, 2)
 
-            if res_vec is None:
                 cand_text = build_candidate_search_text(payload)
                 if not cand_text.strip():
                     cand_text = safe_filename
                 res_vec = np.array(list(embed_model.embed([cand_text]))[0], dtype=np.float32)
+                res_norm = float(np.linalg.norm(res_vec))
+                raw_cosine = float(np.dot(jd_vec, res_vec) / (jd_norm * res_norm)) if (jd_norm > 0 and res_norm > 0) else 0.0
 
-            res_norm = float(np.linalg.norm(res_vec))
-            raw_cosine = float(np.dot(jd_vec, res_vec) / (jd_norm * res_norm)) if (jd_norm > 0 and res_norm > 0) else 0.0
-
-            processed_items.append({
-                "temp_idx": idx,
-                "point_id": point_id,
-                "file_name": safe_filename,
-                "payload": payload,
-                "raw_cosine": raw_cosine,
-                "saved_to_db": saved_flag,
-                "update_reasons": update_reasons,
-                "parsing_time_seconds": parse_sec,
-            })
-        except Exception as e:
-            parse_errors.append({"file_name": safe_filename, "error": str(e)})
-            if eff_save_to_db:
-                background_tasks.add_task(
-                    audit_logger.log_resume_upload,
-                    client_ip=client_ip,
-                    file_name=safe_filename,
-                    parsing_time_seconds=round(time.perf_counter() - t_file_start, 2),
-                    status="error",
-                    error_detail=str(e),
-                    client_id=eff_client_id,
-                    creator_id=eff_creator_id,
-                    resume_id=item_resume_id,
-                )
+                processed_items.append({
+                    "temp_idx": idx,
+                    "point_id": None,
+                    "file_name": safe_filename,
+                    "payload": payload,
+                    "raw_cosine": raw_cosine,
+                    "saved_to_db": False,
+                    "update_reasons": [],
+                    "parsing_time_seconds": parse_sec,
+                })
+            except Exception as e:
+                parse_errors.append({"file_name": safe_filename, "error": str(e)})
 
     t_search = time.perf_counter() - t_parse_start
 
@@ -3330,13 +3417,9 @@ async def upload_and_ingest_resumes(
     resume_ids: Optional[str] = Form(None),
 ):
     """
-    Upload and incrementally ingest 1 or more new resumes (PDF, DOCX, DOC, PNG, JPG, TXT):
-      1. Requires BOTH creatorId (Admin) and clientId (Recruiter) for strict tracking & Option A isolation.
-      2. Saves original file into resumes/<creator_id>/<client_id>/ directory.
-      3. Parses resume through ATS pipeline into flat_json/.
-      4. Uses sync_resume_to_qdrant() to check identity (scoped to creator_id + client_id), run Smart Diff & Merge,
-         and upsert into Qdrant collection 'resumes'.
-      5. Returns ingested / updated candidate records and live Admin-scoped stats.
+    Option A Single-Writer Proxy:
+    Delegates resume parsing, duplicate/resumeid checks, and Qdrant writes exclusively to
+    ats_parser (/api/v1/parse-batch) so only one process assigns Point IDs and writes to Qdrant.
     """
     if not qdrant_client:
         raise HTTPException(status_code=503, detail="Vector database not ready")
@@ -3358,11 +3441,11 @@ async def upload_and_ingest_resumes(
         scalar_fallback=scalar_resume_id,
         explicit_list_fallback=resumeids or resumeIds or resume_ids,
     )
-    rel_parts = [p for p in (sanitize_client_dir(eff_creator_id), sanitize_client_dir(eff_client_id)) if p]
 
     client_ip = request.client.host if request.client else None
     ingested_resumes = []
     errors = []
+    staged_files: List[Tuple[str, Optional[str], bytes, Optional[str], float]] = []
 
     for idx, upload_file in enumerate(files):
         if not upload_file.filename:
@@ -3371,42 +3454,61 @@ async def upload_and_ingest_resumes(
         filename = Path(upload_file.filename).name
         item_resume_id = batch_resume_ids[idx] if idx < len(batch_resume_ids) else None
         t_start = time.perf_counter()
-
-        try:
-            # 1. Save original file to resumes/<creator_id>/<client_id>/ directory
-            dest_dir = RESUMES_DIR.joinpath(*rel_parts) if rel_parts else RESUMES_DIR
-            dest_dir.mkdir(parents=True, exist_ok=True)
-            dest_file = dest_dir / filename
-            content = await upload_file.read()
-            with open(dest_file, "wb") as f:
-                f.write(content)
-
-            # 2. Parse resume with pure Python ATS parser
-            flat_record = process_resume(
-                file_path=str(dest_file),
-                resume_id=0,
-                output_dir=str(BASE_DIR / "flat_json"),
-                verbose=False
-            )
-            if item_resume_id:
-                flat_record["resume_id"] = item_resume_id
-
-            # 3. Smart Diff, Identity Resolution (Option A: scoped to creator_id + client_id) & Qdrant Sync
-            point_id = sync_resume_to_qdrant(
-                parsed_record=flat_record,
-                filename=filename,
-                file_bytes=content,
+        content = await upload_file.read()
+        if not content:
+            err_msg = "Uploaded file is empty"
+            errors.append({"file_name": filename, "error": err_msg})
+            background_tasks.add_task(
+                audit_logger.log_resume_upload,
+                client_ip=client_ip,
+                file_name=filename,
+                parsing_time_seconds=0.0,
+                status="error",
+                error_detail=err_msg,
                 client_id=eff_client_id,
                 creator_id=eff_creator_id,
                 resume_id=item_resume_id,
             )
+            continue
+        staged_files.append((filename, item_resume_id, content, upload_file.content_type, t_start))
 
+    if staged_files:
+        delegated_results = await _delegate_resumes_to_ats_parser(
+            [(fn, b, ct) for fn, _, b, ct, _ in staged_files],
+            creator_id=eff_creator_id,
+            client_id=eff_client_id,
+            resume_ids=[rid for _, rid, _, _, _ in staged_files],
+        )
+
+        for (filename, item_resume_id, _, _, t_start), flat_record in zip(staged_files, delegated_results):
+            if flat_record.get("batch_status") == "failed":
+                err_msg = flat_record.get("error") or "ats_parser failed to parse resume"
+                errors.append({"file_name": filename, "error": err_msg})
+                background_tasks.add_task(
+                    audit_logger.log_resume_upload,
+                    client_ip=client_ip,
+                    file_name=filename,
+                    parsing_time_seconds=round(time.perf_counter() - t_start, 2),
+                    status="error",
+                    error_detail=err_msg,
+                    client_id=eff_client_id,
+                    creator_id=eff_creator_id,
+                    resume_id=item_resume_id,
+                )
+                continue
+
+            point_id = flat_record.get("id")
             t_total = time.perf_counter() - t_start
-            name = resolve_candidate_display_name(flat_record.get("name"), filename, flat_record.get("email"), text=flat_record.get("raw_text") or flat_record.get("text") or "")
+            name = resolve_candidate_display_name(
+                flat_record.get("name"),
+                filename,
+                flat_record.get("email"),
+                text=flat_record.get("raw_text") or flat_record.get("text") or "",
+            )
             exp = flat_record.get("total_experience", 0.0)
             skills = flat_record.get("skills", []) or []
             desigs = flat_record.get("designation", []) or []
-            update_reasons = flat_record.get("update_reasons", [])
+            update_reasons = flat_record.get("update_reasons", []) or []
             resolved_resume_id = flat_record.get("resume_id") or item_resume_id
 
             ingested_resumes.append({
@@ -3424,7 +3526,7 @@ async def upload_and_ingest_resumes(
                 "email": flat_record.get("email"),
                 "mobile_number": flat_record.get("mobile_number"),
                 "update_reasons": update_reasons,
-                "parsing_time_seconds": round(t_total, 2)
+                "parsing_time_seconds": round(t_total, 2),
             })
             background_tasks.add_task(
                 audit_logger.log_resume_upload,
@@ -3443,20 +3545,6 @@ async def upload_and_ingest_resumes(
                 client_id=eff_client_id,
                 creator_id=eff_creator_id,
                 resume_id=resolved_resume_id,
-            )
-
-        except Exception as e:
-            errors.append({"file_name": filename, "error": str(e)})
-            background_tasks.add_task(
-                audit_logger.log_resume_upload,
-                client_ip=client_ip,
-                file_name=filename,
-                parsing_time_seconds=round(time.perf_counter() - t_start, 2),
-                status="error",
-                error_detail=str(e),
-                client_id=eff_client_id,
-                creator_id=eff_creator_id,
-                resume_id=item_resume_id,
             )
 
     total_count = get_client_points_count(eff_creator_id, None)

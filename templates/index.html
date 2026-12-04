@@ -455,10 +455,10 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
           </div>
 
           <label class="flex items-start gap-2 p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-200 cursor-pointer text-xs">
-            <input type="checkbox" id="directSaveToDbCheckbox" checked class="mt-0.5 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500">
+            <input type="checkbox" id="directSaveToDbCheckbox" class="mt-0.5 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500">
             <div>
-              <span class="font-semibold text-emerald-900 block">Save uploaded resumes to Qdrant if new</span>
-              <span class="text-[10px] text-emerald-700">Automatically checks identity &amp; merges duplicates cleanly in the vector DB.</span>
+              <span class="font-semibold text-emerald-900 block">Also save uploaded resumes to Qdrant (via <code>ats_parser</code>)</span>
+              <span class="text-[10px] text-emerald-700">Leave unchecked for compare-only mode. When checked, ingestion runs through <code>ats_parser</code> single-writer.</span>
             </div>
           </label>
         </div>
@@ -593,7 +593,7 @@ We are looking for a Senior Python Developer / Data Scientist with 3+ years expe
             <i class="fa-solid fa-file-circle-plus text-indigo-600"></i>
             Ingest New Resumes
           </h3>
-          <p class="text-xs text-slate-500 mt-0.5">Parse, run Smart Diff & Merge, and index into Qdrant & flat_json.</p>
+          <p class="text-xs text-slate-500 mt-0.5">Routed to <code>ats_parser</code> single-writer: parse, Smart Diff &amp; index into Qdrant.</p>
         </div>
         <button onclick="closeUploadModal()" class="text-slate-400 hover:text-slate-600 text-lg font-bold px-2 py-1">&times;</button>
       </div>
