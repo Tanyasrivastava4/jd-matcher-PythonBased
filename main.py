@@ -47,6 +47,7 @@ from qdrant_sync import (
     sanitize_client_dir,
 )
 from audit_logger import AuditLogger
+from jd_structured_extractor import extract_structured_jd
 
 def parse_demographic_criteria(text: Optional[str]) -> Dict[str, Any]:
     """
@@ -3296,6 +3297,66 @@ async def extract_jd_preview(jd_file: UploadFile = File(...)):
         "detected_experience": exp_info,
         "detected_demographics": detected_demo if detected_demo else None,
         "extracted_text": extracted_text
+    }
+
+
+@app.post("/api/extract-jd-structured")
+async def extract_jd_structured_endpoint(
+    request: Request,
+    jd_file: Optional[UploadFile] = File(None),
+    jd_text: Optional[str] = Form(None),
+):
+    """
+    Pure Python structured JD extractor for CRM auto-fill.
+    Accepts either an uploaded JD file (PDF/Scanned PDF/Image/DOCX/TXT) or raw jd_text
+    (via multipart/form-data or application/json) and returns 11 structured fields,
+    strictly returning null for any field not present in the JD.
+    """
+    t0 = time.perf_counter()
+    source_filename = None
+    extraction_method = "Pasted Text"
+    raw_text = ""
+
+    content_type = request.headers.get("content-type", "").lower()
+    if "application/json" in content_type:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        raw_text = str(body.get("jd_text") or "").strip()
+        extraction_method = "JSON Body Text"
+    else:
+        if jd_file and jd_file.filename:
+            source_filename = Path(jd_file.filename).name
+            content = await jd_file.read()
+            try:
+                raw_text, extraction_method = extract_text_from_upload(source_filename, content)
+            except Exception as e:
+                raise HTTPException(status_code=400, detail=f"Failed to extract text: {e}")
+        elif jd_text:
+            raw_text = jd_text.strip()
+
+    if not raw_text or len(raw_text) < 15:
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a valid JD document (jd_file) or provide jd_text (min 15 chars).",
+        )
+
+    structured = extract_structured_jd(
+        jd_text=raw_text,
+        extract_title_fn=extract_jd_title,
+        resolve_exp_fn=resolve_experience_filter,
+        clean_jd_fn=clean_jd_text,
+        soft_skills=GENERIC_SOFT_SKILLS,
+        skill_match_fn=skill_matches_jd_text,
+    )
+
+    return {
+        "success": True,
+        "filename": source_filename,
+        "extraction_method": extraction_method,
+        "extract_time_ms": round((time.perf_counter() - t0) * 1000, 1),
+        **structured,
     }
 
 
