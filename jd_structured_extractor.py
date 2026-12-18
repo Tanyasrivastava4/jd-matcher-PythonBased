@@ -56,7 +56,8 @@ SECTION_STOP_RE = re.compile(
     re.IGNORECASE,
 )
 
-BULLET_PREFIX_RE = re.compile(r"^\s*(?:[•●○◦▪▫■□▸►‣➤✓✔➢❖✦★✪\-\*]|\d{1,2}[.)])\s+")
+BULLET_PREFIX_RE = re.compile(r"^\s*(?:[•●○◦▪▫■□▸►‣➤✓✔➢❖✦★✪\-\*]\s+|(?:\d{1,2}[.)]\s*))")
+NUMBERED_ITEM_RE = re.compile(r"^\s*(\d{1,2})[.)]\s*(?=[A-Za-z])")
 EDU_CUE_RE = re.compile(
     r"\b(?:education|qualification|qualifications|degree|graduate|graduation|post\s*graduate|"
     r"bachelor|master|doctorate|diploma|academic|eligibility|pursuing)\b",
@@ -160,7 +161,15 @@ def extract_location(text: str) -> Optional[str]:
         if raw and raw.lower() not in NON_LOCATION_TOKENS and len(raw) <= 80:
             return raw
 
-    # Priority 2: Explicit phrasing ("based in Noida", "Location - Pune") or known cities in top 25 lines
+    # Priority 2: Explicit parenthetical location on Role/Position/VP line (e.g., "Vice President Business Development (Delhi NCR)")
+    for line in text.splitlines()[:25]:
+        for m_paren in re.finditer(r"\(([^()\n]{2,40})\)", line):
+            inner = m_paren.group(1).strip()
+            for city in KNOWN_LOCATIONS:
+                if city.lower() == inner.lower() or re.search(rf"\b{re.escape(city)}\b", inner, re.IGNORECASE):
+                    return city
+
+    # Priority 3: Explicit phrasing ("based in Noida", "Location - Pune") or known cities in top 25 lines
     top_lines = "\n".join(text.splitlines()[:25])
     m_based = re.search(
         r"\b(?:based\s+(?:in|out\s+of)|hiring\s+in|openings?\s+in|posted\s+in)\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)",
@@ -176,7 +185,7 @@ def extract_location(text: str) -> Optional[str]:
     found_cities: List[str] = []
     for line in text.splitlines()[:25]:
         low = line.lower()
-        if any(skip in low for skip in ("headquarter", "clients across", "offices in", "presence in")):
+        if any(skip in low for skip in ("headquarter", "clients across", "offices in", "presence in", "international standards across", "standards across")):
             continue
         for city in KNOWN_LOCATIONS:
             if re.search(rf"\b{re.escape(city)}\b", line, re.IGNORECASE):
@@ -312,6 +321,18 @@ def extract_budget(text: str) -> Optional[str]:
     return None
 
 
+def _strip_bullet(line: str) -> str:
+    if BULLET_PREFIX_RE.match(line):
+        return BULLET_PREFIX_RE.sub("", line).strip()
+    if NUMBERED_ITEM_RE.match(line):
+        return NUMBERED_ITEM_RE.sub("", line).strip()
+    return line.strip()
+
+
+def _is_bullet_line(line: str) -> bool:
+    return bool(BULLET_PREFIX_RE.match(line) or NUMBERED_ITEM_RE.match(line))
+
+
 def extract_key_responsibilities(text: str) -> Optional[List[str]]:
     """Extract clean responsibility bullet items from JD sections, or None if absent."""
     if not text:
@@ -329,7 +350,7 @@ def extract_key_responsibilities(text: str) -> Optional[List[str]]:
                 capturing = True
                 inline_rest = m_head.group(1).strip()
                 if inline_rest:
-                    clean_item = BULLET_PREFIX_RE.sub("", inline_rest).strip()
+                    clean_item = _strip_bullet(inline_rest)
                     if len(clean_item) > 5:
                         bullets.append(clean_item)
             continue
@@ -339,14 +360,38 @@ def extract_key_responsibilities(text: str) -> Optional[List[str]]:
         if SECTION_STOP_RE.match(ln):
             break
 
-        if BULLET_PREFIX_RE.match(ln):
-            item = BULLET_PREFIX_RE.sub("", ln).strip()
+        if _is_bullet_line(ln):
+            item = _strip_bullet(ln)
             if len(item) > 3:
                 bullets.append(item)
         elif bullets and not ln.endswith(":"):
             bullets[-1] = f"{bullets[-1]} {ln}".strip()
         elif len(ln) > 15 and not ln.endswith(":"):
             bullets.append(ln)
+
+    if bullets:
+        return bullets
+
+    # Fallback: numbered/bulleted items appearing inside 'Job Description' / responsibility intro before 'Key Requirements'
+    in_jd_intro = False
+    for raw_ln in lines:
+        ln = raw_ln.strip()
+        if not in_jd_intro:
+            if re.match(r"^(?:job\s+description|about\s+the\s+role|role\s+overview)\s*[:\-–—]?\s*$", ln, re.IGNORECASE) or re.search(
+                r"\byour\s+(?:main\s+)?responsibilit(?:y|ies)\s+will\s+be\b", ln, re.IGNORECASE
+            ):
+                in_jd_intro = True
+            continue
+        if not ln:
+            continue
+        if SECTION_STOP_RE.match(ln):
+            break
+        if _is_bullet_line(ln):
+            item = _strip_bullet(ln)
+            if len(item) > 8:
+                bullets.append(item)
+        elif bullets and not re.match(r"^(?:website|linkedin)\s*:", ln, re.IGNORECASE):
+            bullets[-1] = f"{bullets[-1]} {ln}".strip()
 
     return bullets if bullets else None
 
@@ -361,6 +406,7 @@ def extract_jd_skills(
         return None
 
     cleaned = re.sub(r"(?:https?://\S+|www\.\S+)", " ", text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(?im)^\s*(?:website|linkedin|contact|email)\s*[:\-–—].*$", " ", cleaned)
     raw_hits = SKILL_KP.extract_keywords(cleaned)
     if not raw_hits:
         return None
@@ -452,19 +498,20 @@ def extract_structured_jd(
     max_exp = exp_info.get("max_experience")
 
     cleaned_desc = _clean_whitespace(clean_jd_fn(jd_text)) or None
+    analysis_text = cleaned_desc or jd_text
 
     fields: Dict[str, Any] = {
         "job_title": job_title,
-        "location": extract_location(jd_text),
-        "work_mode": extract_work_mode(jd_text),
-        "number_of_positions": extract_number_of_positions(jd_text),
+        "location": extract_location(analysis_text) or extract_location(jd_text),
+        "work_mode": extract_work_mode(analysis_text) or extract_work_mode(jd_text),
+        "number_of_positions": extract_number_of_positions(analysis_text) or extract_number_of_positions(jd_text),
         "job_description": cleaned_desc,
-        "key_responsibilities": extract_key_responsibilities(jd_text),
+        "key_responsibilities": extract_key_responsibilities(analysis_text),
         "min_experience": min_exp,
         "max_experience": max_exp,
-        "budget": extract_budget(jd_text),
-        "skills": extract_jd_skills(jd_text, soft_skills=soft_skills, skill_match_fn=skill_match_fn),
-        "education": extract_jd_education(jd_text),
+        "budget": extract_budget(analysis_text) or extract_budget(jd_text),
+        "skills": extract_jd_skills(analysis_text, soft_skills=soft_skills, skill_match_fn=skill_match_fn),
+        "education": extract_jd_education(analysis_text),
     }
     fields["missing_fields"] = [k for k, v in fields.items() if v is None]
     return fields
